@@ -177,6 +177,13 @@ public class WikipediaIngestionService {
         baseMetadata.put("categories", categories);
 
         java.util.Set<String> allowedImageUrls = extractTopImageUrls(elements);
+        
+        boolean skipImageDownloads = false;
+        
+        int totalImagesProcessed = 0;
+        int imagesDownloaded = 0;
+        int imagesSkippedRateLimit = 0;
+        int captionOnlyChunks = 0;
 
         for (Element element : elements) {
             String tagName = element.tagName().toLowerCase();
@@ -351,50 +358,61 @@ public class WikipediaIngestionService {
                             .build());
                 }
             } else if (tagName.equals("figure") || element.hasClass("thumb") || tagName.equals("img") || element.hasClass("gallerybox")) {
-                Elements imgs = tagName.equals("img") ? new org.jsoup.select.Elements(element) : element.select("img");
-                Element captionEl = tagName.equals("img") ? null : element.selectFirst("figcaption, .thumbcaption, .gallerytext");
+                org.jsoup.select.Elements imgs = tagName.equals("img") ? new org.jsoup.select.Elements(element) : element.select("img");
+                org.jsoup.nodes.Element captionEl = tagName.equals("img") ? null : element.selectFirst("figcaption, .thumbcaption, .gallerytext");
                 String galleryCaption = captionEl != null ? captionEl.text() : null;
                 ChunkType imageChunkType = element.hasClass("gallerybox") ? ChunkType.GALLERY : ChunkType.IMAGE;
                 
-                for (Element img : imgs) {
+                for (org.jsoup.nodes.Element img : imgs) {
                     String src = img.attr("src");
                     String originalUrl = getOriginalUrl(src);
                     if (originalUrl.isBlank() || !allowedImageUrls.contains(originalUrl)) continue;
+                    
+                    totalImagesProcessed++;
+                    
                     String alt = img.attr("alt");
                     
                     byte[] imageBytes = null;
                     int maxRetries = 3;
-                    for (int retry = 0; retry <= maxRetries; retry++) {
-                        try {
-                            acquireRateLimit();
-                            imageBytes = webClient.get()
-                                    .uri(originalUrl)
-                                    .retrieve()
-                                    .bodyToMono(byte[].class)
-                                    .block();
-                            break; // Success
-                        } catch (org.springframework.web.reactive.function.client.WebClientResponseException.TooManyRequests e) {
-                            long retryAfterSecs = 15; // default 15s pause
-                            java.util.List<String> retryHeaders = e.getHeaders().get(org.springframework.http.HttpHeaders.RETRY_AFTER);
-                            if (retryHeaders != null && !retryHeaders.isEmpty()) {
-                                try {
-                                    retryAfterSecs = Long.parseLong(retryHeaders.get(0));
-                                } catch (NumberFormatException ignored) {}
+                    
+                    if (!skipImageDownloads) {
+                        for (int retry = 0; retry <= maxRetries; retry++) {
+                            try {
+                                acquireRateLimit();
+                                imageBytes = webClient.get()
+                                        .uri(originalUrl)
+                                        .retrieve()
+                                        .bodyToMono(byte[].class)
+                                        .block();
+                                break; // Success
+                            } catch (org.springframework.web.reactive.function.client.WebClientResponseException.TooManyRequests e) {
+                                long retryAfterSecs = 15; // default 15s pause
+                                java.util.List<String> retryHeaders = e.getHeaders().get(org.springframework.http.HttpHeaders.RETRY_AFTER);
+                                if (retryHeaders != null && !retryHeaders.isEmpty()) {
+                                    try {
+                                        retryAfterSecs = Long.parseLong(retryHeaders.get(0));
+                                    } catch (NumberFormatException ignored) {}
+                                }
+                                
+                                // Globally pause all image downloads
+                                pauseUntilTime.set(System.currentTimeMillis() + (retryAfterSecs * 1000));
+                                
+                                if (retry == maxRetries) {
+                                    log.warn("Failed to download image (429 Too Many Requests) after {} retries: {}", maxRetries, originalUrl);
+                                    skipImageDownloads = true; // Skip downloading any more images for this Wikipedia page
+                                    imagesSkippedRateLimit++;
+                                }
+                            } catch (Exception e) {
+                                log.warn("Failed to download image for vision processing: {} - {}", originalUrl, e.getMessage());
+                                break; // Don't retry on other errors (like 404)
                             }
-                            
-                            // Globally pause all image downloads
-                            pauseUntilTime.set(System.currentTimeMillis() + (retryAfterSecs * 1000));
-                            
-                            if (retry == maxRetries) {
-                                log.warn("Failed to download image (429 Too Many Requests) after {} retries: {}", maxRetries, originalUrl);
-                            }
-                        } catch (Exception e) {
-                            log.warn("Failed to download image for vision processing: {} - {}", originalUrl, e.getMessage());
-                            break; // Don't retry on other errors (like 404)
                         }
+                    } else {
+                        imagesSkippedRateLimit++;
                     }
                     String visionDenseText = null;
                     if (imageBytes != null && imageBytes.length > 0) {
+                        imagesDownloaded++;
                         try {
                             MessageDigest digest = MessageDigest.getInstance("SHA-256");
                             byte[] hashBytes = digest.digest(imageBytes);
@@ -416,6 +434,10 @@ public class WikipediaIngestionService {
                         } catch (Exception e) {
                             log.error("Vision processing failed for image: {}", originalUrl, e);
                         }
+                    }
+                    
+                    if (visionDenseText == null) {
+                        captionOnlyChunks++;
                     }
 
                     String safeAltText = alt != null ? alt : "";
@@ -453,6 +475,14 @@ public class WikipediaIngestionService {
                 }
             }
         }
+        
+        log.info("\n--- Wikipedia Image Summary ---\n" +
+                 "Images found (allowed): {}\n" +
+                 "Downloaded: {}\n" +
+                 "Skipped after rate limit: {}\n" +
+                 "Caption-only chunks: {}\n" +
+                 "-------------------------------",
+                 totalImagesProcessed, imagesDownloaded, imagesSkippedRateLimit, captionOnlyChunks);
         
         return chunks;
     }

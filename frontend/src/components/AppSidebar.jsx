@@ -49,7 +49,7 @@ export default function AppSidebar({ expanded, setExpanded, mobileOpen, setMobil
   const location = useLocation();
 
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [openMenuId, setOpenMenuId]     = useState(null);
+  const [menuConfig, setMenuConfig]       = useState(null);
   
   // Modals state
   const [renameSessionId, setRenameSessionId] = useState(null);
@@ -61,43 +61,14 @@ export default function AppSidebar({ expanded, setExpanded, mobileOpen, setMobil
   const [folderForm, setFolderForm] = useState({ name: '', colorHex: '#3b82f6', sessionIds: [] });
   const [editFolderId, setEditFolderId] = useState(null);
   const [deleteFolderId, setDeleteFolderId] = useState(null);
+  
+  const [addToFolderSessionId, setAddToFolderSessionId] = useState(null);
 
   const activeId = location.pathname.startsWith('/chat/') ? location.pathname.split('/')[2] : null;
 
   const goNewChat  = () => { navigate('/dashboard'); setMobileOpen(false); };
   const goExplore  = () => { navigate('/explore'); setMobileOpen(false); };
   const goSession  = (id) => { navigate(`/chat/${id}`); setMobileOpen(false); };
-
-  // ── Drag & Drop Handlers ──────────────────────────────────────────────────
-  const onDragStart = (e, sessionId, sourceFolderId = null) => {
-    e.dataTransfer.setData('sessionId', sessionId);
-    if (sourceFolderId) e.dataTransfer.setData('sourceFolderId', sourceFolderId);
-    e.dataTransfer.effectAllowed = 'move';
-  };
-
-  const onDragOver = (e) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-  };
-
-  const onDropFolder = (e, folderId) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const sessionId = e.dataTransfer.getData('sessionId');
-    if (sessionId) {
-      addSessionToFolder(Number(sessionId), folderId);
-    }
-  };
-
-  const onDropRecent = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const sessionId = e.dataTransfer.getData('sessionId');
-    const sourceFolderId = e.dataTransfer.getData('sourceFolderId');
-    if (sessionId && sourceFolderId) {
-      removeSessionFromFolder(Number(sessionId), Number(sourceFolderId));
-    }
-  };
 
   // ── Session Operations ───────────────────────────────────────────────────
   const handleConfirmDelete = async () => {
@@ -160,11 +131,8 @@ export default function AppSidebar({ expanded, setExpanded, mobileOpen, setMobil
   // ── Components ───────────────────────────────────────────────────────────
   const SessionItem = ({ s, show, folderId = null }) => {
     const isActive = String(activeId) === String(s.sessionId);
-    const menuOpen = openMenuId === (folderId ? `f${folderId}-s${s.sessionId}` : `s-${s.sessionId}`);
     return (
       <div
-        draggable
-        onDragStart={(e) => onDragStart(e, s.sessionId, folderId)}
         onClick={() => goSession(s.sessionId)}
         title={!show ? s.title : undefined}
         className={`group relative flex items-center gap-2.5 px-2.5 py-[9px] rounded-xl cursor-pointer transition-all duration-150 select-none mb-[2px] ${
@@ -176,30 +144,22 @@ export default function AppSidebar({ expanded, setExpanded, mobileOpen, setMobil
           <>
             <span className="flex-1 truncate text-[13px]">{s.title}</span>
             <button
-              onClick={(e) => { e.stopPropagation(); setOpenMenuId(menuOpen ? null : (folderId ? `f${folderId}-s${s.sessionId}` : `s-${s.sessionId}`)); }}
+              onClick={(e) => { 
+                e.stopPropagation(); 
+                const rect = e.currentTarget.getBoundingClientRect();
+                setMenuConfig({
+                  type: 'session',
+                  id: s.sessionId,
+                  title: s.title,
+                  folderId,
+                  x: rect.right + 12,
+                  y: Math.min(rect.top, window.innerHeight - 220)
+                });
+              }}
               className="p-1 rounded-lg t-text-faint hover:t-text-main t-hover-bg transition-all shrink-0 opacity-0 group-hover:opacity-100"
             >
               <DotsIcon />
             </button>
-            {menuOpen && (
-              <div className="absolute right-1 top-8 z-50 t-bg-menu t-border-soft border rounded-xl shadow-2xl py-1 min-w-[160px]" onClick={e => e.stopPropagation()}>
-                <button onClick={() => { setOpenMenuId(null); navigate(`/chat/${s.sessionId}/attachments`); setMobileOpen(false); }} className="flex items-center gap-2.5 w-full text-left px-3 py-2 text-[12px] t-text-muted hover:t-text-main t-hover-bg transition-colors">
-                  <PaperclipIcon /> View Attachments
-                </button>
-                <div className="h-px t-border mx-2 my-0.5" />
-                <button onClick={() => { setOpenMenuId(null); setRenameSessionId(s.sessionId); setRenameTitle(s.title); }} className="flex items-center gap-2.5 w-full text-left px-3 py-2 text-[12px] t-text-muted hover:t-text-main t-hover-bg transition-colors">
-                  <RenameIcon /> Rename
-                </button>
-                {folderId && (
-                  <button onClick={() => { setOpenMenuId(null); removeSessionFromFolder(s.sessionId, folderId); }} className="flex items-center gap-2.5 w-full text-left px-3 py-2 text-[12px] t-text-muted hover:t-text-main t-hover-bg transition-colors">
-                    <TrashIcon /> Remove from folder
-                  </button>
-                )}
-                <button onClick={() => { setOpenMenuId(null); setDeleteSessionId(s.sessionId); }} className="flex items-center gap-2.5 w-full text-left px-3 py-2 text-[12px] text-red-400 hover:text-red-300 hover:bg-red-500/[0.07] transition-colors">
-                  <TrashIcon /> Delete session
-                </button>
-              </div>
-            )}
           </>
         )}
       </div>
@@ -214,14 +174,8 @@ export default function AppSidebar({ expanded, setExpanded, mobileOpen, setMobil
       localStorage.setItem(`folder_expanded_${folder.id}`, next);
     };
 
-    const menuOpen = openMenuId === `f-${folder.id}`;
-
     return (
-      <div 
-        className="mb-1"
-        onDragOver={onDragOver}
-        onDrop={(e) => onDropFolder(e, folder.id)}
-      >
+      <div className="mb-1">
         <div
           onClick={show ? toggleFolder : () => { setExpanded(true); setIsExpanded(true); }}
           title={!show ? folder.name : undefined}
@@ -237,18 +191,20 @@ export default function AppSidebar({ expanded, setExpanded, mobileOpen, setMobil
             <>
               <span className="flex-1 truncate text-[13px] font-medium">{folder.name}</span>
               <button
-                onClick={(e) => { e.stopPropagation(); setOpenMenuId(menuOpen ? null : `f-${folder.id}`); }}
+                onClick={(e) => { 
+                  e.stopPropagation(); 
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setMenuConfig({
+                    type: 'folder',
+                    id: folder.id,
+                    x: rect.right + 12,
+                    y: Math.min(rect.top, window.innerHeight - 100)
+                  });
+                }}
                 className="p-1 rounded-lg t-text-faint hover:t-text-main t-hover-bg transition-all shrink-0 opacity-0 group-hover:opacity-100"
               >
                 <DotsIcon />
               </button>
-              {menuOpen && (
-                <div className="absolute right-6 z-50 t-bg-menu t-border-soft border rounded-xl shadow-2xl py-1 min-w-[140px]" onClick={e => e.stopPropagation()}>
-                  <button onClick={() => { setOpenMenuId(null); setDeleteFolderId(folder.id); }} className="flex items-center gap-2.5 w-full text-left px-3 py-2 text-[12px] text-red-400 hover:text-red-300 hover:bg-red-500/[0.07] transition-colors">
-                    <TrashIcon /> Delete folder
-                  </button>
-                </div>
-              )}
             </>
           )}
         </div>
@@ -318,9 +274,6 @@ export default function AppSidebar({ expanded, setExpanded, mobileOpen, setMobil
 
         <div 
           className="flex-1 overflow-y-auto px-2 min-h-0 pb-4" 
-          onClick={() => setOpenMenuId(null)}
-          onDragOver={onDragOver}
-          onDrop={onDropRecent}
         >
           <div className="mt-2 shrink-0 flex flex-col gap-2">
             <button onClick={goNewChat} className={`flex items-center gap-3 w-full px-2.5 py-[10px] text-[13px] font-medium t-text-main rounded-xl t-hover-bg transition-all cursor-pointer ${!(expanded || mobileOpen) ? 'justify-center' : ''}`}>
@@ -411,6 +364,61 @@ export default function AppSidebar({ expanded, setExpanded, mobileOpen, setMobil
           )}
         </form>
       </Modal>
+
+      <Modal isOpen={addToFolderSessionId !== null} title="Add to Folder" onClose={() => setAddToFolderSessionId(null)} footer={
+          <><button onClick={() => setAddToFolderSessionId(null)} className="px-4 py-2.5 text-xs font-semibold t-text-muted hover:t-text-main t-hover-bg rounded-xl">Cancel</button></>
+        }>
+        <div className="flex flex-col gap-2">
+          {folders.length === 0 ? <p className="text-[13px] t-text-muted">No folders available. Create one first!</p> :
+            folders.map(f => (
+              <button key={f.id} onClick={() => { addSessionToFolder(Number(addToFolderSessionId), f.id); setAddToFolderSessionId(null); }} className="flex items-center gap-2 px-3 py-2 rounded-xl t-hover-bg text-left border t-border transition-colors">
+                <FolderSolidIcon color={f.colorHex} />
+                <span className="text-[13px] font-medium t-text-main">{f.name}</span>
+              </button>
+            ))
+          }
+        </div>
+      </Modal>
+
+      {/* Global Context Menus */}
+      {menuConfig && (
+        <div className="fixed inset-0 z-[100]" onClick={() => setMenuConfig(null)} onContextMenu={(e) => { e.preventDefault(); setMenuConfig(null); }}>
+          <div 
+            className="fixed z-[100] t-bg-menu t-border-soft border rounded-xl shadow-2xl py-1 min-w-[160px]"
+            style={{ left: menuConfig.x, top: menuConfig.y }}
+            onClick={e => e.stopPropagation()}
+          >
+            {menuConfig.type === 'session' && (
+              <>
+                <button onClick={() => { setMenuConfig(null); navigate(`/chat/${menuConfig.id}/attachments`); setMobileOpen(false); }} className="flex items-center gap-2.5 w-full text-left px-3 py-2 text-[12px] t-text-muted hover:t-text-main t-hover-bg transition-colors">
+                  <PaperclipIcon /> View Attachments
+                </button>
+                <div className="h-px t-border mx-2 my-0.5" />
+                <button onClick={() => { setMenuConfig(null); setRenameSessionId(menuConfig.id); setRenameTitle(menuConfig.title); }} className="flex items-center gap-2.5 w-full text-left px-3 py-2 text-[12px] t-text-muted hover:t-text-main t-hover-bg transition-colors">
+                  <RenameIcon /> Rename
+                </button>
+                {menuConfig.folderId ? (
+                  <button onClick={() => { setMenuConfig(null); removeSessionFromFolder(menuConfig.id, menuConfig.folderId); }} className="flex items-center gap-2.5 w-full text-left px-3 py-2 text-[12px] t-text-muted hover:t-text-main t-hover-bg transition-colors">
+                    <TrashIcon /> Remove from folder
+                  </button>
+                ) : (
+                  <button onClick={() => { setMenuConfig(null); setAddToFolderSessionId(menuConfig.id); }} className="flex items-center gap-2.5 w-full text-left px-3 py-2 text-[12px] t-text-muted hover:t-text-main t-hover-bg transition-colors">
+                    <FolderPlusIcon /> Add to folder
+                  </button>
+                )}
+                <button onClick={() => { setMenuConfig(null); setDeleteSessionId(menuConfig.id); }} className="flex items-center gap-2.5 w-full text-left px-3 py-2 text-[12px] text-red-400 hover:text-red-300 hover:bg-red-500/[0.07] transition-colors">
+                  <TrashIcon /> Delete session
+                </button>
+              </>
+            )}
+            {menuConfig.type === 'folder' && (
+              <button onClick={() => { setMenuConfig(null); setDeleteFolderId(menuConfig.id); }} className="flex items-center gap-2.5 w-full text-left px-3 py-2 text-[12px] text-red-400 hover:text-red-300 hover:bg-red-500/[0.07] transition-colors">
+                <TrashIcon /> Delete folder
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </>
   );
 }

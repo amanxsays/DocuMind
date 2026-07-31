@@ -69,18 +69,18 @@ export function SessionsProvider({ children }) {
 
   const addSessionToFolder = useCallback(async (sessionId, folderId) => {
     // Optimistic update
-    const session = sessions.find(s => s.sessionId === sessionId);
+    const session = sessions.find(s => String(s.sessionId) === String(sessionId));
     if (!session) return;
     
     if (session.folderIds && session.folderIds.includes(folderId)) return; // Already in folder
 
     // Update flat sessions list
-    setSessions(prev => prev.map(s => s.sessionId === sessionId ? { ...s, folderIds: [...(s.folderIds || []), folderId] } : s));
+    setSessions(prev => prev.map(s => String(s.sessionId) === String(sessionId) ? { ...s, folderIds: [...(s.folderIds || []), folderId] } : s));
     
     // Update folders
     setFolders(prev => prev.map(f => {
-      if (f.id === folderId) {
-        return { ...f, sessions: [{ ...session, folderIds: [...(session.folderIds || []), folderId] }, ...f.sessions] };
+      if (String(f.id) === String(folderId)) {
+        return { ...f, sessions: [{ ...session, folderIds: [...(session.folderIds || []), folderId] }, ...(f.sessions || [])] };
       }
       return f;
     }));
@@ -90,10 +90,10 @@ export function SessionsProvider({ children }) {
     } catch (err) {
       console.error('Failed to add session to folder', err);
       // Rollback
-      setSessions(prev => prev.map(s => s.sessionId === sessionId ? { ...s, folderIds: s.folderIds.filter(fid => fid !== folderId) } : s));
+      setSessions(prev => prev.map(s => String(s.sessionId) === String(sessionId) ? { ...s, folderIds: (s.folderIds || []).filter(fid => String(fid) !== String(folderId)) } : s));
       setFolders(prev => prev.map(f => {
-        if (f.id === folderId) {
-          return { ...f, sessions: f.sessions.filter(s => s.sessionId !== sessionId) };
+        if (String(f.id) === String(folderId)) {
+          return { ...f, sessions: (f.sessions || []).filter(s => String(s.sessionId) !== String(sessionId)) };
         }
         return f;
       }));
@@ -102,16 +102,16 @@ export function SessionsProvider({ children }) {
 
   const removeSessionFromFolder = useCallback(async (sessionId, folderId) => {
     // Optimistic update
-    const session = sessions.find(s => s.sessionId === sessionId);
+    const session = sessions.find(s => String(s.sessionId) === String(sessionId));
     if (!session) return;
     
     // Update flat sessions list
-    setSessions(prev => prev.map(s => s.sessionId === sessionId ? { ...s, folderIds: (s.folderIds || []).filter(fid => fid !== folderId) } : s));
+    setSessions(prev => prev.map(s => String(s.sessionId) === String(sessionId) ? { ...s, folderIds: (s.folderIds || []).filter(fid => String(fid) !== String(folderId)) } : s));
     
     // Update folders
     setFolders(prev => prev.map(f => {
       if (f.id === folderId) {
-        return { ...f, sessions: f.sessions.filter(s => s.sessionId !== sessionId) };
+        return { ...f, sessions: (f.sessions || []).filter(s => s.sessionId !== sessionId) };
       }
       return f;
     }));
@@ -124,7 +124,7 @@ export function SessionsProvider({ children }) {
       setSessions(prev => prev.map(s => s.sessionId === sessionId ? { ...s, folderIds: [...(s.folderIds || []), folderId] } : s));
       setFolders(prev => prev.map(f => {
         if (f.id === folderId) {
-          return { ...f, sessions: [{ ...session, folderIds: [...(session.folderIds || []), folderId] }, ...f.sessions] };
+          return { ...f, sessions: [{ ...session, folderIds: [...(session.folderIds || []), folderId] }, ...(f.sessions || [])] };
         }
         return f;
       }));

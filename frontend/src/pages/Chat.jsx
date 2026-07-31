@@ -1408,7 +1408,6 @@ export default function Chat() {
                   <button
                     type="button"
                     onClick={() => {
-                      chatService.cancelActiveStream();
                       const msgId = state.streamingMessage?.id;
                       if (msgId) {
                         dispatch({ type: 'CANCEL_GENERATION', payload: { messageId: msgId } });
