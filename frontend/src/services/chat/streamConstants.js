@@ -9,4 +9,5 @@ export const STREAM_EVENTS = {
   CANCELLED: 'cancelled',
   DONE: 'done',
   RETRY: 'retry',
+  EVIDENCE_ATTRIBUTION: 'evidence_attribution',
 };

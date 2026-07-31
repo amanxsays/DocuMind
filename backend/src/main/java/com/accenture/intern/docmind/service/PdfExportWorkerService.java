@@ -128,6 +128,8 @@ public class PdfExportWorkerService {
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
                     }
+                } else if (!running || (e.getMessage() != null && e.getMessage().contains("STOPPING")) || (e.getMessage() != null && e.getMessage().contains("STOPPED"))) {
+                    break;
                 } else {
                     log.error("Error polling jobs from Redis stream {}", STREAM_KEY, e);
                 }

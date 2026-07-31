@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import ReactMarkdown from 'react-markdown';
 import PdfViewerModal from './PdfViewerModal';
+
 
 const XIcon = () => (
   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
@@ -17,6 +20,7 @@ export default function CitationDrawer({ citations, onClose }) {
 
   const [drawerWidth, setDrawerWidth] = useState(450);
   const [isResizing, setIsResizing] = useState(false);
+  const [showMore, setShowMore] = useState(false);
 
   useEffect(() => {
     if (!citations) return;
@@ -43,7 +47,7 @@ export default function CitationDrawer({ citations, onClose }) {
       }
     };
     const handleMouseUp = () => setIsResizing(false);
-    
+
     if (isResizing) {
       document.addEventListener('mousemove', handleMouseMove);
       document.addEventListener('mouseup', handleMouseUp);
@@ -51,7 +55,7 @@ export default function CitationDrawer({ citations, onClose }) {
     } else {
       document.body.style.userSelect = '';
     }
-    
+
     return () => {
       document.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('mouseup', handleMouseUp);
@@ -65,15 +69,19 @@ export default function CitationDrawer({ citations, onClose }) {
   const chunksToRender = citations.chunks ? citations.chunks : [citations];
   const sourceName = citations.sourceName || 'Source';
 
+  const bestScore = Math.max(...chunksToRender.map(c => c.score || 0));
+  const dynamicThreshold = bestScore > 0 ? bestScore * 0.8 : 0;
+  const filteredChunks = chunksToRender.filter(c => (c.score || 0) >= dynamicThreshold);
+
   const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 
   const isWiki = (type) => type && type.toUpperCase().includes('WIKI');
 
   const counts = {
-    all: chunksToRender.length,
-    docs: chunksToRender.filter(c => !isWiki(c.sourceType) && !c.isImage).length,
-    images: chunksToRender.filter(c => c.isImage).length,
-    wiki: chunksToRender.filter(c => isWiki(c.sourceType)).length,
+    all: filteredChunks.length,
+    docs: filteredChunks.filter(c => !isWiki(c.sourceType) && !c.isImage).length,
+    images: filteredChunks.filter(c => c.isImage).length,
+    wiki: filteredChunks.filter(c => isWiki(c.sourceType)).length,
   };
 
   const tabs = [
@@ -83,7 +91,7 @@ export default function CitationDrawer({ citations, onClose }) {
     { id: 'wiki', label: 'Wiki', count: counts.wiki },
   ];
 
-  const displayedChunks = chunksToRender.filter(c => {
+  const displayedChunks = filteredChunks.filter(c => {
     if (activeTab === 'all') return true;
     if (activeTab === 'docs') return !isWiki(c.sourceType) && !c.isImage;
     if (activeTab === 'images') return c.isImage;
@@ -91,20 +99,194 @@ export default function CitationDrawer({ citations, onClose }) {
     return true;
   });
 
+  displayedChunks.sort((a, b) => (b.score || 0) - (a.score || 0));
+  const topEvidence = displayedChunks.slice(0, 2);
+  const moreEvidence = displayedChunks.slice(2);
 
+  const renderChunk = (chunk, idx) => {
+    const imgUrlToUse = chunk.thumbnailUrl || chunk.imageUrl;
+    const resolvedImageUrl = imgUrlToUse
+      ? (imgUrlToUse.startsWith('http') ? imgUrlToUse : `${API_URL}${imgUrlToUse}`)
+      : null;
+
+    const chunkSourceType = chunk.sourceType || citations.sourceType || '';
+    const chunkSourceName = chunk.sourceName || sourceName;
+    const chunkKey = `${chunkSourceName}-${chunk.chunkIndex}-${idx}`;
+    const isExpanded = !!expandedChunks[chunkKey];
+    const toggleExpand = () => setExpandedChunks(prev => ({ ...prev, [chunkKey]: !prev[chunkKey] }));
+
+    const hasMoreExcerpt = chunk.excerpt && chunk.previewExcerpt && chunk.excerpt.length > chunk.previewExcerpt.length;
+    let textToRender = chunk.previewExcerpt || chunk.excerpt || '';
+    
+    // Fallback logic for old payloads
+    if (!textToRender && chunk.fullExcerpt) textToRender = chunk.fullExcerpt;
+    if (!textToRender && chunk.previousContext && chunk.isImage) textToRender = chunk.previousContext;
+    
+    // Lightweight formal highlighting: wrap matched entities in markdown bold (**)
+    if (chunk.matchedEntities && Array.isArray(chunk.matchedEntities)) {
+      chunk.matchedEntities.forEach(entity => {
+        if (entity && entity.length > 2) {
+          const regex = new RegExp(`(?<!\\*\\*)(${entity.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?!\\*\\*)`, 'gi');
+          textToRender = textToRender.replace(regex, '**$1**');
+        }
+      });
+    }
+
+    const hasMoreContext = chunk.previousContext || chunk.nextContext || hasMoreExcerpt;
+
+    return (
+      <div key={chunkKey} className="rounded-xl border border-black/10 dark:border-white/10 overflow-hidden shadow-sm mb-4 bg-white/70 dark:bg-gray-900/70 backdrop-blur-md transition-all hover:shadow-md">
+        <div className="flex items-start gap-3 px-4 py-3 pb-2 border-b border-black/5 dark:border-white/5">
+          <div className="flex items-center justify-center w-8 h-8 rounded shrink-0 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+            </svg>
+          </div>
+          <div className="flex flex-col min-w-0 pt-0.5">
+            <h3 className="text-[14px] font-semibold tracking-tight truncate text-gray-900 dark:text-gray-100">
+              Evidence {idx + 1}
+            </h3>
+            <span className="text-[12px] font-medium truncate mt-0.5 text-gray-500 dark:text-gray-400">
+              {chunkSourceName} <span className="opacity-60">• {chunkSourceType || 'Documents'}</span>
+            </span>
+          </div>
+        </div>
+
+        <div className="px-4 py-3">
+          {chunk.isImage && resolvedImageUrl && (
+            <div className="mb-4">
+              <div className="flex items-center gap-2 mb-2">
+                <span className="text-[16px]">🖼</span>
+                <span className="text-[13px] font-bold text-gray-300">Image</span>
+              </div>
+              <img
+                src={resolvedImageUrl}
+                alt={chunkSourceName || 'Cited image'}
+                onClick={() => setActiveOverlayImage(chunk.imageUrl || resolvedImageUrl)}
+                className="w-full rounded-lg border object-contain max-h-[280px] bg-white cursor-pointer hover:opacity-90 transition-opacity"
+                style={{ borderColor: 'var(--color-border)' }}
+                onError={(e) => { e.currentTarget.style.display = 'none'; }}
+              />
+              {chunk.caption && (
+                <div className="mt-2 text-[13px] text-gray-400 italic">
+                  {chunk.caption}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Render matched entities */}
+          {chunk.matchedEntities && (
+            <div className="mb-4">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500 block mb-1.5">Matched Entities</span>
+              <div className="flex flex-wrap gap-1.5 mt-1">
+                {Array.isArray(chunk.matchedEntities) ? chunk.matchedEntities.map((entity, i) => (
+                  <span key={i} className="text-[11px] font-medium bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded border border-blue-200/50 dark:border-blue-700/50">
+                    {entity}
+                  </span>
+                )) : (
+                  <span className="text-[11px] font-medium bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded border border-blue-200/50 dark:border-blue-700/50">
+                    {chunk.matchedEntities}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Render markdown only if it's different from the caption, or if it's not an image */}
+          {(!chunk.isImage || textToRender.trim() !== (chunk.caption || '').trim()) && (
+            <div className="text-[13.5px] leading-relaxed font-serif text-gray-800 dark:text-gray-200 [&>p]:mb-2 [&>ul]:ml-4 [&>ul]:list-disc [&>ol]:ml-4 [&>ol]:list-decimal [&_strong]:text-blue-700 dark:[&_strong]:text-blue-400 [&_strong]:font-semibold">
+              <ReactMarkdown>{isExpanded && chunk.excerpt ? chunk.excerpt : textToRender}</ReactMarkdown>
+            </div>
+          )}
+
+          {(hasMoreContext || chunk.page) && (
+            <div className="mt-4 pt-3 border-t border-black/5 dark:border-white/5">
+              <div className="flex items-center justify-between text-[12px] font-medium text-gray-500 dark:text-gray-400 mb-2">
+                {chunk.page ? <span>Page {chunk.page}</span> : <span />}
+                {hasMoreContext && (
+                  <button onClick={toggleExpand} className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors bg-blue-50 dark:bg-blue-900/20 px-2.5 py-1 rounded-md">
+                    {isExpanded ? (
+                      <>Show Less <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" /></svg></>
+                    ) : (
+                      <>Show More <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg></>
+                    )}
+                  </button>
+                )}
+              </div>
+
+              {isExpanded && chunk.nextContext && (
+                <div className="p-3.5 rounded-lg bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 mt-2 text-[13px] text-gray-700 dark:text-gray-300 font-serif leading-relaxed [&>p]:mb-2 [&>ul]:ml-4 [&>ul]:list-disc [&>ol]:ml-4 [&>ol]:list-decimal">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-gray-400 block mb-2">Following Context</span>
+                  <ReactMarkdown>{chunk.nextContext}</ReactMarkdown>
+                </div>
+              )}
+              {isExpanded && chunk.previousContext && (
+                <div className="p-3.5 rounded-lg bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 mt-2 text-[13px] text-gray-700 dark:text-gray-300 font-serif leading-relaxed [&>p]:mb-2 [&>ul]:ml-4 [&>ul]:list-disc [&>ol]:ml-4 [&>ol]:list-decimal">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-gray-400 block mb-2">Preceding Context</span>
+                  <ReactMarkdown>{chunk.previousContext}</ReactMarkdown>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="px-4 py-3 bg-black/5 dark:bg-black/20 border-t border-black/5 dark:border-white/5">
+          {chunk.sourceUrl || chunk.url || chunk.imageUrl ? (
+            <div className="flex gap-2">
+              {!isWiki(chunkSourceType) && !chunk.isImage && (
+                <button
+                  onClick={() => {
+                    const url = chunk.sourceUrl || chunk.url;
+                    let resolvedUrl = url.startsWith('http') ? url : `${API_URL}${url}`;
+                    if (resolvedUrl.startsWith('http') && !resolvedUrl.includes(API_URL)) {
+                      resolvedUrl = `${API_URL}/api/proxy?url=${encodeURIComponent(resolvedUrl)}`;
+                    }
+                    let bboxes = [];
+                    if (chunk.boundingBoxes) {
+                      try { bboxes = typeof chunk.boundingBoxes === 'string' ? JSON.parse(chunk.boundingBoxes) : chunk.boundingBoxes; } catch (e) { }
+                    }
+                    setActiveBoundingBoxes(bboxes);
+                    setActivePdfPage(chunk.page || 1);
+                    setActivePdfUrl(resolvedUrl);
+                  }}
+                  className="flex-1 flex items-center justify-center py-2 rounded-md text-[13px] font-semibold border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 bg-white/50 dark:bg-gray-800/50 hover:bg-white dark:hover:bg-gray-700 transition-colors shadow-sm"
+                >
+                  <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
+                  View Page
+                </button>
+              )}
+
+              <a
+                href={chunk.sourceUrl || chunk.url || (chunk.imageUrl?.startsWith('http') ? chunk.imageUrl : `${API_URL}${chunk.imageUrl}`)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 flex items-center justify-center py-2 rounded-md text-[13px] font-semibold shadow-sm bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white transition-colors"
+              >
+                <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
+                {isWiki(chunkSourceType) ? 'Open Source' : (chunk.isImage ? 'Open Image' : 'Open PDF')}
+              </a>
+            </div>
+          ) : (
+            <button disabled className="flex items-center justify-center w-full py-2 rounded-md text-[13px] font-semibold border border-black/10 dark:border-white/10 opacity-50 bg-black/5 dark:bg-white/5 text-gray-500">
+              Source Unavailable
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div
-      className="absolute top-0 right-0 z-50 h-full flex flex-col drawer-slide-in shadow-2xl"
+      className="absolute top-0 right-0 z-50 h-full flex flex-col drawer-slide-in shadow-[0_8px_30px_rgb(0,0,0,0.12)] backdrop-blur-xl bg-white/80 dark:bg-gray-950/80 border-l border-black/5 dark:border-white/10"
       style={{
-        backgroundColor: 'var(--color-bg-base)',
-        borderLeft: '1px solid var(--color-border)',
         width: window.innerWidth < 640 ? '100%' : `${drawerWidth}px`,
         maxWidth: '100vw'
       }}
     >
       {/* Resizer Handle (desktop only) */}
-      <div 
+      <div
         className="hidden sm:block absolute top-0 left-0 h-full w-2 -ml-1 cursor-col-resize hover:bg-blue-500/30 active:bg-blue-500/50 transition-colors z-[60]"
         onMouseDown={(e) => {
           e.preventDefault();
@@ -112,29 +294,26 @@ export default function CitationDrawer({ citations, onClose }) {
         }}
       />
       <div
-        className="flex items-center justify-between px-5 pt-4 pb-2 shrink-0"
-        style={{ backgroundColor: 'var(--color-bg-surface)' }}
+        className="flex items-center justify-between px-5 pt-4 pb-3 shrink-0 border-b border-black/5 dark:border-white/5 bg-white/40 dark:bg-black/20"
       >
-        <div className="flex flex-col min-w-0 gap-1">
-          <h2 className="text-[17px] font-bold truncate" style={{ color: 'var(--color-text-primary)' }}>
+        <div className="flex flex-col min-w-0 gap-0.5">
+          <h2 className="text-[17px] font-semibold tracking-tight text-gray-900 dark:text-gray-100">
             Sources
           </h2>
-          <span className="text-[12px] font-medium" style={{ color: 'var(--color-text-secondary)' }}>
-            {chunksToRender.length} reference{chunksToRender.length !== 1 ? 's' : ''} pulled for this entry
+          <span className="text-[12.5px] font-medium text-gray-500 dark:text-gray-400">
+            {chunksToRender.length} reference{chunksToRender.length !== 1 ? 's' : ''} pulled
           </span>
         </div>
         <button
           onClick={onClose}
-          className="p-1.5 rounded-full interactive shrink-0 ml-2 border"
-          style={{ color: 'var(--color-text-secondary)', borderColor: 'var(--color-border)' }}
+          className="p-2 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
         >
           <XIcon />
         </button>
       </div>
 
       <div
-        className="flex items-center gap-6 px-5 pt-2 shrink-0 overflow-x-auto"
-        style={{ borderBottom: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg-surface)' }}
+        className="flex items-center gap-5 px-5 pt-1 shrink-0 overflow-x-auto border-b border-black/5 dark:border-white/5 bg-white/40 dark:bg-black/20"
       >
         {tabs.map(tab => {
           const isActive = activeTab === tab.id;
@@ -142,20 +321,11 @@ export default function CitationDrawer({ citations, onClose }) {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-1.5 pb-3 pt-1 border-b-2 transition-colors whitespace-nowrap ${isActive ? 'font-bold' : 'font-medium'}`}
-              style={{
-                borderColor: isActive ? 'var(--color-accent)' : 'transparent',
-                color: isActive ? 'var(--color-text-primary)' : 'var(--color-text-secondary)'
-              }}
+              className={`flex items-center gap-2 pb-3 pt-2 border-b-[2.5px] transition-colors whitespace-nowrap ${isActive ? 'border-blue-600 dark:border-blue-400 text-blue-700 dark:text-blue-300 font-semibold' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 font-medium hover:border-black/10 dark:hover:border-white/10'}`}
             >
               <span className="text-[13px]">{tab.label}</span>
               <span
-                className="flex items-center justify-center min-w-[20px] h-[20px] px-1 rounded-full text-[10px] font-bold"
-                style={{
-                  backgroundColor: isActive ? 'var(--color-accent)' : 'var(--color-bg-hover)',
-                  color: isActive ? '#fff' : 'var(--color-text-secondary)',
-                  opacity: isActive ? 1 : 0.8
-                }}
+                className={`flex items-center justify-center min-w-[20px] h-[20px] px-1 rounded-full text-[10px] font-bold ${isActive ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300' : 'bg-black/5 dark:bg-white/5 text-gray-500'}`}
               >
                 {tab.count}
               </span>
@@ -164,157 +334,37 @@ export default function CitationDrawer({ citations, onClose }) {
         })}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
-        {displayedChunks.map((chunk, idx) => {
-          const resolvedImageUrl = chunk.imageUrl
-            ? (chunk.imageUrl.startsWith('http') ? chunk.imageUrl : `${API_URL}${chunk.imageUrl}`)
-            : null;
+      <div className="flex-1 overflow-y-auto px-5 py-5 space-y-2">
+        {topEvidence.length > 0 && (
+          <div className="mb-6">
+            <h3 className="text-[11px] font-bold uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-4 px-1 pb-2 border-b border-black/5 dark:border-white/5">
+              Top Evidence
+            </h3>
+            {topEvidence.map((chunk, idx) => renderChunk(chunk, idx))}
+          </div>
+        )}
 
-          // Use chunk-specific sourceType if available, otherwise fallback
-          const chunkSourceType = chunk.sourceType || citations.sourceType || '';
-          const chunkSourceName = chunk.sourceName || sourceName;
-
-          const chunkKey = `${chunkSourceName}-${chunk.chunkIndex}-${idx}`;
-          const isExpanded = !!expandedChunks[chunkKey];
-
-          const toggleExpand = () => {
-            setExpandedChunks(prev => ({ ...prev, [chunkKey]: !prev[chunkKey] }));
-          };
-
-          return (
-            <div
-              key={`${activeTab}-${idx}`}
-              className="rounded-xl border overflow-hidden shadow-sm"
-              style={{ backgroundColor: 'var(--color-bg-surface)', borderColor: 'var(--color-border)' }}
+        {moreEvidence.length > 0 && (
+          <div className="mt-2 pt-2">
+            <button
+              onClick={() => setShowMore(!showMore)}
+              className="w-full flex items-center justify-between px-5 py-3.5 rounded-xl border border-black/5 dark:border-white/5 bg-white/50 dark:bg-gray-800/50 hover:bg-white dark:hover:bg-gray-800 transition-all text-[13px] font-semibold text-gray-700 dark:text-gray-300 shadow-sm hover:shadow"
             >
-              <div className="flex items-start gap-3 px-4 py-3 pb-0">
-                <div className="flex items-center justify-center w-8 h-8 rounded shrink-0" style={{ backgroundColor: 'var(--color-bg-subtle)' }}>
-                  <svg className="w-5 h-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                  </svg>
-                </div>
-                <div className="flex flex-col min-w-0 pt-0.5">
-                  <h3 className="text-[14px] font-bold truncate leading-tight" style={{ color: 'var(--color-text-primary)' }}>
-                    {chunkSourceName}
-                  </h3>
-                  <span className="text-[12px] truncate mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>
-                    DocuMind / {chunkSourceType || 'Documents'}
-                  </span>
-                </div>
-              </div>
+              More Evidence <span className="opacity-60 font-medium">({moreEvidence.length})</span>
+              <svg className={`w-4 h-4 transition-transform duration-300 ${showMore ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
 
-              <div className="px-4 py-3 mt-1">
-                <div className="flex items-center justify-between gap-3 text-[13px] font-semibold">
-                  <span style={{ color: 'var(--color-text-secondary)' }}>Relevance</span>
-                  <div className="flex-1 h-[4px] bg-gray-800 rounded-full overflow-hidden mx-1 flex items-center">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${chunk.score != null ? Math.round(chunk.score * 100) : 0}%`,
-                        background: 'linear-gradient(to right, #3b82f6, #22c55e)'
-                      }}
-                    />
-                  </div>
-                  <span className={chunk.score != null && chunk.score > 0.8 ? 'text-[#22c55e]' : 'text-blue-500'}>
-                    {chunk.score != null ? Math.round(chunk.score * 100) : 0}%
-                  </span>
-                </div>
+            {showMore && (
+              <div className="mt-4 space-y-4">
+                {moreEvidence.map((chunk, idx) => renderChunk(chunk, idx + topEvidence.length))}
               </div>
-
-              <div className="px-4 pb-3">
-                {chunk.isImage && resolvedImageUrl && (
-                  <div className="mb-4">
-                    <img
-                      src={resolvedImageUrl}
-                      alt={chunkSourceName || 'Cited image'}
-                      onClick={() => setActiveOverlayImage(resolvedImageUrl)}
-                      className="w-full rounded-lg border object-contain max-h-[280px] bg-white cursor-pointer hover:opacity-90 transition-opacity"
-                      style={{ borderColor: 'var(--color-border)' }}
-                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                    />
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between text-[13px] font-bold mb-3" style={{ color: 'var(--color-text-secondary)' }}>
-                  {chunk.page ? <span>Page {chunk.page}</span> : <span />}
-                  <button
-                    onClick={toggleExpand}
-                    className="flex items-center gap-1 hover:text-white transition-colors"
-                  >
-                    {isExpanded ? (
-                      <>Hide excerpt <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" /></svg></>
-                    ) : (
-                      <>Show excerpt <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg></>
-                    )}
-                  </button>
-                </div>
-                
-                {isExpanded && (
-                  <div className="p-3 rounded-lg border bg-gray-900 shadow-inner">
-                    <h4 className="text-[12px] font-bold mb-2 uppercase tracking-wider text-gray-500">Highlighted Text</h4>
-                    <div className="text-[13px] leading-relaxed whitespace-pre-wrap font-sans text-gray-300">
-                      {chunk.fullExcerpt || chunk.excerpt}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="px-4 py-3" style={{ borderTop: '1px solid var(--color-border)' }}>
-                {chunk.sourceUrl || chunk.url ? (
-                  <div className="flex gap-2">
-                    {!isWiki(chunkSourceType) && !chunk.isImage && (
-                      <button
-                        onClick={() => {
-                          const url = chunk.sourceUrl || chunk.url;
-                          let resolvedUrl = url.startsWith('http') ? url : `${API_URL}${url}`;
-                          
-                          if (resolvedUrl.startsWith('http') && !resolvedUrl.includes(API_URL)) {
-                            resolvedUrl = `${API_URL}/api/proxy?url=${encodeURIComponent(resolvedUrl)}`;
-                          }
-                          
-                          let bboxes = [];
-                          if (chunk.boundingBoxes) {
-                            try {
-                              bboxes = typeof chunk.boundingBoxes === 'string' ? JSON.parse(chunk.boundingBoxes) : chunk.boundingBoxes;
-                            } catch (e) {}
-                          }
-                          
-                          setActiveBoundingBoxes(bboxes);
-                          setActivePdfPage(chunk.page || 1);
-                          setActivePdfUrl(resolvedUrl);
-                        }}
-                        className="flex-1 flex items-center justify-center py-2 rounded-md text-[13px] font-bold border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                      >
-                        <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
-                        View Page
-                      </button>
-                    )}
-                    
-                    <a
-                      href={chunk.sourceUrl || chunk.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex-1 flex items-center justify-center py-2 rounded-md text-[13px] font-bold bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors"
-                    >
-                      <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
-                      {isWiki(chunkSourceType) || chunk.isImage ? 'Open Source' : 'Open PDF'}
-                    </a>
-                  </div>
-                ) : (
-                  <button
-                    disabled
-                    className="flex items-center justify-center w-full py-2 rounded-md text-[13px] font-bold border opacity-50"
-                    style={{ color: 'var(--color-text-secondary)', borderColor: 'var(--color-border)' }}
-                  >
-                    Source Unavailable
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })}
+            )}
+          </div>
+        )}
       </div>
-      
+
       {activePdfUrl && (
         <PdfViewerModal
           url={activePdfUrl}
@@ -324,25 +374,27 @@ export default function CitationDrawer({ citations, onClose }) {
         />
       )}
 
-      {activeOverlayImage && (
-        <div 
+      {activeOverlayImage && createPortal(
+        <div
           className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-4 cursor-pointer"
           onClick={() => setActiveOverlayImage(null)}
         >
-          <img 
-            src={activeOverlayImage} 
-            alt="Enlarged view" 
+          <img
+            src={activeOverlayImage}
+            alt="Enlarged view"
             className="max-w-full max-h-full object-contain rounded-md shadow-2xl cursor-default"
             onClick={(e) => e.stopPropagation()}
           />
-          <button 
+          <button
             className="absolute top-4 right-4 text-white hover:text-gray-300 p-2 bg-black/50 rounded-full"
             onClick={() => setActiveOverlayImage(null)}
           >
             <XIcon />
           </button>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
 }
+

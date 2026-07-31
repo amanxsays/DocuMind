@@ -62,7 +62,8 @@ html.dark {
   --color-border: rgba(255, 255, 255, 0.08);
   --color-border-strong: rgba(255, 255, 255, 0.15);
 
-  --color-accent: #6366F1; /* Vivid Indigo */
+  --color-accent: #6366F1;
+  /* Vivid Indigo */
 
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.40);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.45);
@@ -96,6 +97,29 @@ body {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-hover);
+}
+
+.custom-scrollbar {
+  scrollbar-gutter: stable;
+}
+
+.thin-scrollbar::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+.thin-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.thin-scrollbar::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 4px;
+}
+.thin-scrollbar::-webkit-scrollbar-button {
+  display: none;
+}
+.thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .bg-base {
@@ -478,60 +502,174 @@ select:focus,
 }
 
 /* Thinking State UI */
-.v-list { display: flex; flex-direction: column; }
+.v-list {
+  display: flex;
+  flex-direction: column;
+}
+
 .v-row {
-  display: flex; align-items: flex-start; gap: 14px;
-  opacity: 0; transform: translateY(4px);
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  opacity: 0;
+  transform: translateY(4px);
   transition: opacity .3s, transform .3s;
 }
-.v-row.vis { opacity: 1; transform: none; }
-.v-spine { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; width: 18px; }
+
+.v-row.vis {
+  opacity: 1;
+  transform: none;
+}
+
+.v-spine {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+  width: 18px;
+}
+
 .v-node {
-  width: 18px; height: 18px; border-radius: 50%;
-  border: 2px solid #ddd; background: #f5f5f3;
-  flex-shrink: 0; margin-top: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #ddd;
+  background: #f5f5f3;
+  flex-shrink: 0;
+  margin-top: 2px;
   transition: border-color .35s, background .35s, box-shadow .35s;
 }
-.dark .v-node { border-color: #2a2a2a; background: #111; }
 
-.v-node.appear { border-color: #e0e0e0; }
-.dark .v-node.appear { border-color: #e0e0e0; }
+.dark .v-node {
+  border-color: #2a2a2a;
+  background: #111;
+}
 
-.v-node.active { border-color: #1a6ef5; background: #1a6ef5; }
-.dark .v-node.active { border-color: #3b8aff; background: #3b8aff; }
+.v-node.appear {
+  border-color: #e0e0e0;
+}
 
-.v-node.done { border-color: #1a6ef5; background: #1a6ef5; box-shadow: 0 0 9px 3px rgba(26,110,245,.28); }
-.dark .v-node.done { border-color: #3b8aff; background: #3b8aff; box-shadow: 0 0 9px 3px rgba(59,138,255,.5); }
+.dark .v-node.appear {
+  border-color: #e0e0e0;
+}
 
-.v-connector { width: 2px; background: #e0ddd6; flex: 1; min-height: 26px; position: relative; overflow: hidden; }
-.dark .v-connector { background: #222; }
+.v-node.active {
+  border-color: #1a6ef5;
+  background: #1a6ef5;
+}
 
-.v-fill { position: absolute; top: 0; left: 0; width: 100%; height: 0%; background: #1a6ef5; }
-.dark .v-fill { background: #3b8aff; }
+.dark .v-node.active {
+  border-color: #3b8aff;
+  background: #3b8aff;
+}
 
-.v-fill.flowing { animation: fillDown .42s cubic-bezier(.4,0,.6,1) forwards; }
-@keyframes fillDown { from { height: 0%; } to { height: 100%; } }
+.v-node.done {
+  border-color: #1a6ef5;
+  background: #1a6ef5;
+  box-shadow: 0 0 9px 3px rgba(26, 110, 245, .28);
+}
 
-.v-content { padding: 1px 0 22px; flex: 1; }
-.v-row:last-child .v-content { padding-bottom: 0; }
+.dark .v-node.done {
+  border-color: #3b8aff;
+  background: #3b8aff;
+  box-shadow: 0 0 9px 3px rgba(59, 138, 255, .5);
+}
 
-.v-title { font-size: 13px; font-weight: 500; color: #333; transition: color .35s; }
-.dark .v-title { color: #ccc; }
+.v-connector {
+  width: 2px;
+  background: #e0ddd6;
+  flex: 1;
+  min-height: 26px;
+  position: relative;
+  overflow: hidden;
+}
 
-.v-row.appear-r .v-title { color: #888; }
-.v-row.active-r .v-title { color: #1a6ef5; }
-.dark .v-row.active-r .v-title { color: #3b8aff; }
+.dark .v-connector {
+  background: #222;
+}
 
-.v-row.done-r .v-title { color: #999; }
+.v-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 0%;
+  background: #1a6ef5;
+}
+
+.dark .v-fill {
+  background: #3b8aff;
+}
+
+.v-fill.flowing {
+  animation: fillDown .42s cubic-bezier(.4, 0, .6, 1) forwards;
+}
+
+@keyframes fillDown {
+  from {
+    height: 0%;
+  }
+
+  to {
+    height: 100%;
+  }
+}
+
+.v-content {
+  padding: 1px 0 22px;
+  flex: 1;
+}
+
+.v-row:last-child .v-content {
+  padding-bottom: 0;
+}
+
+.v-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: #333;
+  transition: color .35s;
+}
+
+.dark .v-title {
+  color: #ccc;
+}
+
+.v-row.appear-r .v-title {
+  color: #888;
+}
+
+.v-row.active-r .v-title {
+  color: #1a6ef5;
+}
+
+.dark .v-row.active-r .v-title {
+  color: #3b8aff;
+}
+
+.v-row.done-r .v-title {
+  color: #999;
+}
 
 .v-sub {
-  font-size: 11px; color: #1a6ef5; font-family: monospace;
-  max-height: 0; overflow: hidden; opacity: 0;
+  font-size: 11px;
+  color: #1a6ef5;
+  font-family: monospace;
+  max-height: 0;
+  overflow: hidden;
+  opacity: 0;
   transition: max-height .3s, opacity .3s;
 }
-.dark .v-sub { color: #3b8aff; }
 
-.v-row.active-r .v-sub, .v-row.done-r .v-sub { max-height: 20px; opacity: .6; }
+.dark .v-sub {
+  color: #3b8aff;
+}
+
+.v-row.active-r .v-sub,
+.v-row.done-r .v-sub {
+  max-height: 20px;
+  opacity: .6;
+}
 
 
 /* Constellation Glow Animation - Light (New) */
@@ -552,14 +690,24 @@ select:focus,
   animation: breatheLight 1.3s ease-in-out infinite;
 }
 
-.constellation-glow-dot-halo-light, .constellation-glow-dot-core-light {
+.constellation-glow-dot-halo-light,
+.constellation-glow-dot-core-light {
   transform-origin: center;
   transform-box: fill-box;
 }
 
 @keyframes breatheLight {
-  0%, 100% { transform: scale(1); opacity: 0.45; }
-  50% { transform: scale(1.35); opacity: 0.75; }
+
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+
+  50% {
+    transform: scale(1.35);
+    opacity: 0.75;
+  }
 }
 
 /* Constellation Glow Animation - Dark (New) */
@@ -580,14 +728,24 @@ select:focus,
   animation: breathe 1.3s ease-in-out infinite;
 }
 
-.constellation-glow-dot-halo, .constellation-glow-dot-core {
+.constellation-glow-dot-halo,
+.constellation-glow-dot-core {
   transform-origin: center;
   transform-box: fill-box;
 }
 
 @keyframes breathe {
-  0%, 100% { transform: scale(1); opacity: 0.6; }
-  50% { transform: scale(1.4); opacity: 1; }
+
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+
+  50% {
+    transform: scale(1.4);
+    opacity: 1;
+  }
 }
 
 /* ========================================================================
@@ -628,21 +786,49 @@ select:focus,
   filter: drop-shadow(0 0 4px rgba(161, 0, 255, 0.4));
 }
 
-.dark .al-chevron { stroke: #C875FF; filter: drop-shadow(0 0 6px rgba(200, 117, 255, 0.55)); }
-.dark .al-halo { stroke: #C875FF; }
+.dark .al-chevron {
+  stroke: #C875FF;
+  filter: drop-shadow(0 0 6px rgba(200, 117, 255, 0.55));
+}
+
+.dark .al-halo {
+  stroke: #C875FF;
+}
 
 @keyframes alHaloPulse {
-  0%, 100% { transform: scale(0.9); opacity: 0.1; }
-  50% { transform: scale(1.2); opacity: 0.26; }
+
+  0%,
+  100% {
+    transform: scale(0.9);
+    opacity: 0.1;
+  }
+
+  50% {
+    transform: scale(1.2);
+    opacity: 0.26;
+  }
 }
 
 @keyframes alChevronBreathe {
-  0%, 100% { transform: scale(1) translateX(0); opacity: 0.8; filter: drop-shadow(0 0 2px rgba(161, 0, 255, 0.3)); }
-  50% { transform: scale(1.16) translateX(2px); opacity: 1; filter: drop-shadow(0 0 7px rgba(161, 0, 255, 0.55)); }
+
+  0%,
+  100% {
+    transform: scale(1) translateX(0);
+    opacity: 0.8;
+    filter: drop-shadow(0 0 2px rgba(161, 0, 255, 0.3));
+  }
+
+  50% {
+    transform: scale(1.16) translateX(2px);
+    opacity: 1;
+    filter: drop-shadow(0 0 7px rgba(161, 0, 255, 0.55));
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .al-halo, .al-chevron {
+
+  .al-halo,
+  .al-chevron {
     animation: none;
   }
 }
@@ -713,10 +899,25 @@ select:focus,
 }
 
 @keyframes sparkleRise {
-  0%   { opacity: 0;   transform: translateY(0)   scale(0.6); }
-  25%  { opacity: 0.9; transform: translateY(-6px) scale(1.1); }
-  60%  { opacity: 0.7; transform: translateY(-16px) scale(0.9); }
-  100% { opacity: 0;   transform: translateY(-28px) scale(0.4); }
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.6);
+  }
+
+  25% {
+    opacity: 0.9;
+    transform: translateY(-6px) scale(1.1);
+  }
+
+  60% {
+    opacity: 0.7;
+    transform: translateY(-16px) scale(0.9);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.4);
+  }
 }
 
 /* ── Breathing progress bar — organic, non-linear ── */
@@ -729,11 +930,35 @@ select:focus,
 }
 
 @keyframes barBreathe {
-  0%   { width: 20%; background-position: 0% 50%;   opacity: 0.7; }
-  30%  { width: 55%; background-position: 60% 50%;  opacity: 1;   }
-  65%  { width: 78%; background-position: 100% 50%; opacity: 0.85;}
-  85%  { width: 62%; background-position: 60% 50%;  opacity: 1;   }
-  100% { width: 20%; background-position: 0% 50%;   opacity: 0.7; }
+  0% {
+    width: 20%;
+    background-position: 0% 50%;
+    opacity: 0.7;
+  }
+
+  30% {
+    width: 55%;
+    background-position: 60% 50%;
+    opacity: 1;
+  }
+
+  65% {
+    width: 78%;
+    background-position: 100% 50%;
+    opacity: 0.85;
+  }
+
+  85% {
+    width: 62%;
+    background-position: 60% 50%;
+    opacity: 1;
+  }
+
+  100% {
+    width: 20%;
+    background-position: 0% 50%;
+    opacity: 0.7;
+  }
 }
 
 /* Long-wait variant — slower, more patient feel */
@@ -753,7 +978,9 @@ select:focus,
 }
 
 @keyframes tickDraw {
-  to { stroke-dashoffset: 0; }
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
 /* ── Pulse ring around the active status dot ── */
@@ -762,9 +989,20 @@ select:focus,
 }
 
 @keyframes docPulse {
-  0%   { transform: scale(1);   opacity: 0.8; }
-  70%  { transform: scale(2.4); opacity: 0;   }
-  100% { transform: scale(2.4); opacity: 0;   }
+  0% {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+
+  70% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
 }
 
 /* ── Rotating message — tiny cross-fade ── */
@@ -774,6 +1012,7 @@ select:focus,
 
 /* ── Reduced motion overrides ── */
 @media (prefers-reduced-motion: reduce) {
+
   .doc-sparkle,
   .doc-bar-breathe,
   .doc-bar-long,
@@ -782,11 +1021,13 @@ select:focus,
   .doc-msg-rotate {
     animation: none;
   }
+
   .doc-bar-breathe,
   .doc-bar-long {
     width: 60%;
     opacity: 0.7;
   }
+
   .doc-tick-draw {
     animation: none;
     stroke-dashoffset: 0;
@@ -839,7 +1080,8 @@ select:focus,
   line-height: 1.7;
 }
 
-.streaming-markdown ul, .streaming-markdown ol {
+.streaming-markdown ul,
+.streaming-markdown ol {
   margin-top: 0.75rem;
   margin-bottom: 0.75rem;
   padding-left: 1.5rem;
@@ -887,4 +1129,55 @@ select:focus,
   background-color: transparent;
   padding: 0;
   color: inherit;
+}
+
+/* ════════════════════════════════════════════════════════════
+   Mermaid Flowchart & Diagram Jitter Fixes
+   ════════════════════════════════════════════════════════════ */
+.mermaid-chart {
+  contain: layout style;
+  width: 100%;
+}
+
+.mermaid-chart svg {
+  display: block !important;
+  margin: 0 auto !important;
+  overflow: visible !important;
+}
+
+/* Prevent layout jitter & transition animations on inner SVG shapes during render */
+.mermaid-chart svg *,
+.mermaid-chart svg g,
+.mermaid-chart svg rect,
+.mermaid-chart svg polygon,
+.mermaid-chart svg path,
+.mermaid-chart svg text,
+.mermaid-chart svg foreignObject,
+.mermaid-chart svg marker {
+  transition: none !important;
+  animation: none !important;
+  transform-box: fill-box;
+}
+
+/* Premium Mermaid Overrides */
+.mermaid-chart .node rect,
+.mermaid-chart .node circle,
+.mermaid-chart .node ellipse,
+.mermaid-chart .node polygon,
+.mermaid-chart .node path {
+  rx: 8px !important;
+  ry: 8px !important;
+}
+
+/* Streaming Markdown typography upgrades */
+.streaming-markdown ul,
+.streaming-markdown ol {
+  margin-top: 1rem;
+  margin-bottom: 1rem;
+}
+
+.streaming-markdown li {
+  margin-top: 0.75rem;
+  margin-bottom: 0.75rem;
+  line-height: 1.6;
 }

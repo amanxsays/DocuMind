@@ -142,6 +142,8 @@ public class IngestionWorkerService {
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
                     }
+                } else if (!running || (e.getMessage() != null && e.getMessage().contains("STOPPING")) || (e.getMessage() != null && e.getMessage().contains("STOPPED"))) {
+                    break;
                 } else {
                     log.error("Error polling ingestion jobs from Redis stream", e);
                 }
@@ -251,6 +253,8 @@ public class IngestionWorkerService {
             dest = Paths.get(payload.getSourceLocation());
             originalName = UUID_PREFIX.matcher(dest.getFileName().toString()).replaceFirst("");
         }
+        
+        String fileHashHex = payload.getFileHashHex();
 
         List<Mono<Void>> ingestionMonos = new ArrayList<>();
 
@@ -258,7 +262,7 @@ public class IngestionWorkerService {
             case PDF:
                 DocumentParserService.PdfParseResult parsed = parserService.parsePdfWithImages(dest);
                 if (parsed.text() != null && !parsed.text().isBlank()) {
-                    ingestionMonos.add(embeddingService.processAndIngest(parsed.text(), parsed.elements(), "PDF", originalName, payload.getSourceUrl(), payload.getSessionId()));
+                    ingestionMonos.add(embeddingService.processAndIngest(parsed.text(), parsed.elements(), "PDF", originalName, payload.getSourceUrl(), payload.getSessionId(), fileHashHex));
                 }
                 
                 int imgIndex = 0;
@@ -267,7 +271,7 @@ public class IngestionWorkerService {
                     com.accenture.intern.docmind.aiservices.vision.SemanticImage vr = img.visionResponse();
                     String imageSourceName = originalName + " (page " + img.pageNumber() + " image)";
                     ingestionMonos.add(embeddingService.processAndIngest(
-                            vr.toDenseEmbeddingText(), null, "PDF_IMAGE", imageSourceName, originalName, vr.imageType(), vr, payload.getSessionId(), null, payload.getSourceUrl()));
+                            vr.toDenseEmbeddingText(), null, "PDF_IMAGE", imageSourceName, originalName, vr.imageType(), vr, payload.getSessionId(), null, payload.getSourceUrl(), fileHashHex));
                 }
                 break;
 
@@ -276,7 +280,7 @@ public class IngestionWorkerService {
             case HTML:
                 String parsedText = parserService.parseTextFile(dest);
                 if (parsedText != null && !parsedText.isBlank()) {
-                    ingestionMonos.add(embeddingService.processAndIngest(parsedText, null, payload.getSourceType().name(), originalName, payload.getSourceUrl(), payload.getSessionId()));
+                    ingestionMonos.add(embeddingService.processAndIngest(parsedText, null, payload.getSourceType().name(), originalName, payload.getSourceUrl(), payload.getSessionId(), fileHashHex));
                 }
                 break;
                 
@@ -302,7 +306,7 @@ public class IngestionWorkerService {
                 
                 if (imageVision != null && imageVision.summary() != null && !imageVision.summary().isBlank()) {
                     ingestionMonos.add(embeddingService.processAndIngest(
-                            imageVision.toDenseEmbeddingText(), null, "IMAGE", originalName, originalName, imageVision.imageType(), imageVision, payload.getSessionId(), payload.getSourceUrl(), payload.getSourceUrl()));
+                            imageVision.toDenseEmbeddingText(), null, "IMAGE", originalName, originalName, imageVision.imageType(), imageVision, payload.getSessionId(), payload.getSourceUrl(), payload.getSourceUrl(), fileHashHex));
                 }
                 break;
 

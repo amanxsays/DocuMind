@@ -45,6 +45,9 @@ public class Message {
 
     @Column(columnDefinition = "TEXT")
     private String visualsJson;
+    
+    @Column(columnDefinition = "TEXT")
+    private String evidenceGraphJson;
 
     // Removed: attachments collection — Attachment is now linked directly to
     // Session (not Message). The message_id column has been dropped from the

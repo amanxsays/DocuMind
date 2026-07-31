@@ -92,7 +92,12 @@ public class RerankService {
 
             env = OrtEnvironment.getEnvironment();
             OrtSession.SessionOptions opts = new OrtSession.SessionOptions();
-            opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT);
+            opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
+            
+            // Optimize for CPU execution by using all available processor cores for the intra-op thread pool
+            int cores = Runtime.getRuntime().availableProcessors();
+            opts.setIntraOpNumThreads(cores);
+            
             session = env.createSession(modelPath.toString(), opts);
 
             log.info("Successfully loaded ONNX cross-encoder model (max_seq_len={}).", MAX_SEQUENCE_LENGTH);
@@ -186,6 +191,57 @@ public class RerankService {
             log.error("Error during reranking. Falling back to original retrieval.", e);
             List<RetrievalCandidate> fallback = candidates.stream().limit(topN).collect(Collectors.toList());
             return Mono.just(new com.accenture.intern.docmind.dto.chat.RerankResult(fallback, fallback.size(), 0));
+        }
+    }
+
+    public double[] scorePairs(String textA, List<String> textBs) {
+        if (textBs == null || textBs.isEmpty()) return new double[0];
+        try {
+            int batchSize = textBs.size();
+            List<Encoding> encodings = new ArrayList<>(batchSize);
+            int maxLen = 0;
+            for (String textB : textBs) {
+                Encoding encoding = tokenizer.encode(textA, textB);
+                encodings.add(encoding);
+                maxLen = Math.max(maxLen, encoding.getIds().length);
+            }
+
+            long[][] batchInputIds = new long[batchSize][maxLen];
+            long[][] batchAttentionMask = new long[batchSize][maxLen];
+            long[][] batchTokenTypeIds = new long[batchSize][maxLen];
+
+            for (int i = 0; i < batchSize; i++) {
+                Encoding e = encodings.get(i);
+                long[] ids = e.getIds();
+                long[] mask = e.getAttentionMask();
+                long[] types = e.getTypeIds();
+                System.arraycopy(ids, 0, batchInputIds[i], 0, ids.length);
+                System.arraycopy(mask, 0, batchAttentionMask[i], 0, mask.length);
+                System.arraycopy(types, 0, batchTokenTypeIds[i], 0, types.length);
+            }
+
+            Map<String, OnnxTensor> inputs = new HashMap<>();
+            inputs.put("input_ids", OnnxTensor.createTensor(env, batchInputIds));
+            inputs.put("attention_mask", OnnxTensor.createTensor(env, batchAttentionMask));
+            inputs.put("token_type_ids", OnnxTensor.createTensor(env, batchTokenTypeIds));
+
+            double[] scores = new double[batchSize];
+            try (OrtSession.Result results = session.run(inputs)) {
+                float[][] logits = (float[][]) results.get(0).getValue();
+                for (int i = 0; i < batchSize; i++) {
+                    float score = logits[i][0];
+                    // Apply sigmoid to normalize to 0.0 - 1.0 probability
+                    scores[i] = 1.0 / (1.0 + Math.exp(-score));
+                }
+            } finally {
+                for (OnnxTensor tensor : inputs.values()) {
+                    tensor.close();
+                }
+            }
+            return scores;
+        } catch (Exception e) {
+            log.error("Failed to score pairs in cross-encoder", e);
+            return new double[textBs.size()]; // Return zeros on failure
         }
     }
 

@@ -26,4 +26,11 @@ public class IngestionJobPayload {
      * belongs to a given attachment.
      */
     private String sourceUrl;
+
+    /**
+     * SHA-256 hex digest of the raw file bytes, computed at upload time.
+     * Passed to the background worker so all chunks extracted from this file
+     * can share the same contentHash for exact-match deduplication.
+     */
+    private String fileHashHex;
 }

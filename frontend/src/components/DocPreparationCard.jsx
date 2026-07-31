@@ -213,79 +213,53 @@ export default function DocPreparationCard({ docs }) {
   const waitingCount = activeDocs.length > 1 ? activeDocs.length - 1 : 0;
 
   return (
-    <div className={`doc-prep-card ${phase === 'done' ? 'doc-prep-card--done' : 'animate-fade-in-up'}`}>
-      {/* Header row */}
-      <div className="flex items-center gap-2 mb-3">
-        <span className="text-[11px] font-semibold uppercase tracking-widest" style={{ color: 'var(--color-text-tertiary)' }}>
-          {headerLabel}
-        </span>
-        {phase === 'done' && (
-          <svg viewBox="0 0 16 16" fill="none" className="w-3.5 h-3.5 text-emerald-500 animate-fade-in-up">
-            <circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5" fill="rgba(16,185,129,0.12)" />
-            <path d="M5 8l2 2 4-4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        )}
-      </div>
+    <div className={`flex flex-col gap-2 ${phase === 'done' ? 'opacity-50 transition-opacity duration-300' : 'animate-fade-in-up'} w-full max-w-[340px] mb-1`}>
+      {/* Completed and Failed Documents (Compact) */}
+      {(completedDocs.length > 0 || failedDocs.length > 0) && (
+        <div className="flex flex-col gap-1.5 mb-2 px-1">
+          {completedDocs.map(doc => (
+            <div key={doc.jobId ?? doc.filename} className="flex items-center gap-2 animate-fade-in-up">
+              <svg viewBox="0 0 20 20" fill="none" className="w-3.5 h-3.5 text-emerald-500 shrink-0">
+                <path d="M6 10l3 3 5-5" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span className="text-[13px] font-medium text-secondary truncate">{doc.filename}</span>
+            </div>
+          ))}
+          {failedDocs.map(doc => (
+            <div key={doc.jobId ?? doc.filename} className="flex items-center gap-2 animate-fade-in-up">
+              <svg viewBox="0 0 20 20" fill="none" className="w-3.5 h-3.5 text-red-500 shrink-0">
+                <path d="M6 6l8 8M14 6l-8 8" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span className="text-[13px] font-medium text-red-500 truncate">{doc.filename}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
-      <div className="flex flex-col gap-2">
-        {/* Completed and Failed Documents (Compact) */}
-        {(completedDocs.length > 0 || failedDocs.length > 0) && (
-          <div className="flex flex-col gap-1.5 mb-2 px-1">
-            {completedDocs.map(doc => (
-              <div key={doc.jobId ?? doc.filename} className="flex items-center gap-2 animate-fade-in-up">
-                <svg viewBox="0 0 20 20" fill="none" className="w-3.5 h-3.5 text-emerald-500 shrink-0">
-                  <path d="M6 10l3 3 5-5" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                <span className="text-[13px] font-medium text-secondary truncate">{doc.filename}</span>
-              </div>
-            ))}
-            {failedDocs.map(doc => (
-              <div key={doc.jobId ?? doc.filename} className="flex items-center gap-2 animate-fade-in-up">
-                <svg viewBox="0 0 20 20" fill="none" className="w-3.5 h-3.5 text-red-500 shrink-0">
-                  <path d="M6 6l8 8M14 6l-8 8" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                <span className="text-[13px] font-medium text-red-500 truncate">{doc.filename}</span>
-              </div>
-            ))}
-          </div>
-        )}
+      {/* Divider if we have both completed and an active spotlight */}
+      {(completedDocs.length > 0 || failedDocs.length > 0) && spotlightDoc && (
+        <div className="h-[1px] w-full bg-[var(--color-border)] my-1" />
+      )}
 
-        {/* Divider if we have both completed and an active spotlight */}
-        {(completedDocs.length > 0 || failedDocs.length > 0) && spotlightDoc && (
-          <div className="h-[1px] w-full bg-[var(--color-border)] my-1" />
-        )}
-
-        {/* The Spotlight Document */}
-        {spotlightDoc && (
-          <FileCard
-            key={String(spotlightDoc.jobId ?? spotlightDoc.filename)}
-            doc={spotlightDoc}
-            isActive={true}
-            isDone={false}
-            isFailed={false}
-            elapsed={elapsed}
-          />
-        )}
-        
-        {/* Waiting queue summary */}
-        {waitingCount > 0 && (
-          <div className="flex items-center gap-2 px-1 mt-1 animate-fade-in-up">
-            <div className="w-1.5 h-1.5 rounded-full bg-[var(--color-bg-subtle)] border border-[var(--color-border-strong)] shrink-0" />
-            <span className="text-[11.5px] font-medium text-tertiary">
-              {waitingCount} more waiting...
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* Footer / Long-wait reassurance */}
-      {!allDone && (
-        <div className="mt-4 pt-3 border-t border-[var(--color-border)]">
-          <p className="text-[11.5px] font-medium text-secondary flex items-center gap-1.5 animate-fade-in-up">
-             {elapsed > 10 
-               ? "Large documents take a little longer. You don't need to do anything." 
-               : "I'll answer as soon as everything is ready."}
-          </p>
+      {/* The Spotlight Document */}
+      {spotlightDoc && (
+        <FileCard
+          key={String(spotlightDoc.jobId ?? spotlightDoc.filename)}
+          doc={spotlightDoc}
+          isActive={true}
+          isDone={false}
+          isFailed={false}
+          elapsed={elapsed}
+        />
+      )}
+      
+      {/* Waiting queue summary */}
+      {waitingCount > 0 && (
+        <div className="flex items-center gap-2 px-1 mt-1 animate-fade-in-up">
+          <div className="w-1.5 h-1.5 rounded-full bg-[var(--color-bg-subtle)] border border-[var(--color-border-strong)] shrink-0" />
+          <span className="text-[11.5px] font-medium text-tertiary">
+            {waitingCount} more waiting...
+          </span>
         </div>
       )}
     </div>

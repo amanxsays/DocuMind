@@ -21,4 +21,5 @@ public class MessageResponse {
     private LocalDateTime createdAt;
     private Object citations;
     private Object visuals;
+    private Object evidenceGraph;
 }

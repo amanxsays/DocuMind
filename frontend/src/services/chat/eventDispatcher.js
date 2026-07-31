@@ -30,6 +30,16 @@ export function dispatchStreamEvent(messageId, event) {
       }
     }
 
+    case STREAM_EVENTS.EVIDENCE_ATTRIBUTION: {
+      try {
+        const json = JSON.parse(rawData);
+        return handlers.handleEvidenceAttribution(messageId, json);
+      } catch (e) {
+        console.error('Failed to parse evidence attribution', e);
+        return [];
+      }
+    }
+
     case STREAM_EVENTS.PROGRESS: {
       try {
         const json = JSON.parse(rawData);

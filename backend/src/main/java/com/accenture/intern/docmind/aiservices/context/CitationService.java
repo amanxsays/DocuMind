@@ -47,8 +47,8 @@ public class CitationService {
             citation.put("sourceName", cand.chunk().getMetadata().getOrDefault("sourceName", "unknown"));
             citation.put("sourceType", cand.chunk().getMetadata().getOrDefault("sourceType", ""));
             citation.put("chunkIndex", cand.chunk().getMetadata().getOrDefault("chunkIndex", 0));
-            citation.put("excerpt", cand.chunk().getText().substring(0, Math.min(200, cand.chunk().getText().length())) + "…");
-            citation.put("fullExcerpt", cand.chunk().getText());
+            citation.put("previewExcerpt", cand.chunk().getText().substring(0, Math.min(300, cand.chunk().getText().length())) + (cand.chunk().getText().length() > 300 ? "…" : ""));
+            citation.put("excerpt", cand.chunk().getText());
             citation.put("score", score);
             citation.put("documentId", cand.chunk().getMetadata().getOrDefault("documentId", ""));
             citation.put("isImage", isImage);
@@ -70,6 +70,18 @@ public class CitationService {
             }
             if (cand.chunk().getMetadata().containsKey("sectionPath")) {
                 citation.put("sectionPath", cand.chunk().getMetadata().get("sectionPath"));
+            }
+            if (cand.matchedEntities() != null && !cand.matchedEntities().isEmpty()) {
+                citation.put("matchedEntities", new java.util.ArrayList<>(cand.matchedEntities()));
+            }
+            if (cand.chunk().getMetadata().containsKey("previousContext")) {
+                citation.put("previousContext", cand.chunk().getMetadata().get("previousContext"));
+            }
+            if (cand.chunk().getMetadata().containsKey("nextContext")) {
+                citation.put("nextContext", cand.chunk().getMetadata().get("nextContext"));
+            }
+            if (cand.chunk().getMetadata().containsKey("caption")) {
+                citation.put("caption", cand.chunk().getMetadata().get("caption"));
             }
             
             result.add(citation);

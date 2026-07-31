@@ -109,7 +109,7 @@ const isUploadAnchorMessage = (msg) => UPLOAD_ANCHOR_PATTERN.test((msg.text || '
 const VirtuosoFooter = React.memo(({ context }) => {
   const { isWaitingForBackend, streamingMessage, setActiveCitation, isProcessingUpload, pendingFiles, bottomRef } = context;
   return (
-    <div className="max-w-4xl mx-auto py-6 pb-[140px] space-y-12">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 pb-[140px] space-y-12">
       {streamingMessage && (
         <ChatMessage
           msg={streamingMessage}
@@ -136,11 +136,11 @@ const VirtuosoFooter = React.memo(({ context }) => {
 });
 
 const VirtuosoHeader = React.memo(({ context }) => {
-  return context.messagesLoading ? (
-    <div className="py-4 flex justify-center">
-      <AccentureLoader />
+  return (
+    <div className="h-10 flex items-center justify-center">
+      {context.messagesLoading && <AccentureLoader />}
     </div>
-  ) : null;
+  );
 });
 
 export default function Chat() {
@@ -557,7 +557,8 @@ export default function Chat() {
         showToast(`File ${f.name} exceeds the 100MB limit.`, 'error');
         continue;
       }
-      validFiles.push({ file: f, name: f.name, status: 'pending' });
+      const previewUrl = f.type.startsWith('image/') ? URL.createObjectURL(f) : null;
+      validFiles.push({ file: f, name: f.name, status: 'pending', previewUrl });
     }
     if (validFiles.length > 0) {
       setPendingFiles(prev => [...prev, ...validFiles]);
@@ -1121,7 +1122,7 @@ export default function Chat() {
         </button>
       )}
 
-      <div className="flex-1 overflow-y-auto px-4 sm:pl-6 sm:pr-8 py-6" style={{ backgroundColor: 'var(--color-bg-base)' }}>
+      <div className="flex-1 relative overflow-hidden flex flex-col" style={{ backgroundColor: 'var(--color-bg-base)' }}>
         {isNewChat || (!state.messagesLoading && state.messages.length === 0) ? (
           <div className="h-full flex flex-col items-center justify-center text-center px-4">
             {user?.profileImageUrl ? (
@@ -1138,9 +1139,6 @@ export default function Chat() {
             <h2 className="mt-4 text-2xl font-bold text-primary max-w-lg leading-tight">
               {greetings[greetingIndex]}
             </h2>
-            <p className="mt-2 text-[13px] text-tertiary max-w-xs leading-relaxed">
-              Your AI-powered document assistant. Type a message below to get started.
-            </p>
           </div>
         ) : (state.messagesLoading && state.messages.length === 0) ? (
           <div className="h-full flex items-center justify-center">
@@ -1156,6 +1154,8 @@ export default function Chat() {
             data={state.messages.filter(msg => !isUploadAnchorMessage(msg))}
             firstItemIndex={Math.max(0, 1000000 - state.messages.length)}
             initialTopMostItemIndex={Math.max(0, state.messages.length - 1)}
+            defaultItemHeight={120}
+            increaseViewportBy={{ top: 800, bottom: 800 }}
             startReached={loadOlderMessages}
             followOutput="smooth"
             context={{
@@ -1174,7 +1174,7 @@ export default function Chat() {
               const showSuggestBulb = isLastMessage && msg.role === 'ASSISTANT' && !state.isStreaming && !isWaitingForBackend;
 
               return (
-                <div className="max-w-4xl mx-auto py-6">
+                <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6">
                   <ChatMessage
                     msg={msg}
                     isStreaming={false}
@@ -1203,8 +1203,8 @@ export default function Chat() {
         )}
       </div>
       <div
-        className="absolute bottom-0 left-0 right-0 px-4 sm:px-6 pb-6 pt-12 pointer-events-none z-10"
-        style={{ background: 'linear-gradient(to top, var(--color-bg-default) 50%, transparent)' }}
+        className="absolute bottom-0 left-0 right-0 px-4 sm:px-6 pb-6 pt-12 pointer-events-none z-30"
+        style={{ background: 'linear-gradient(to top, var(--color-bg-base) 60%, transparent)' }}
       >
         <div className="max-w-4xl mx-auto relative pointer-events-auto">
           <div className="w-full flex flex-col gap-3">
@@ -1230,20 +1230,45 @@ export default function Chat() {
                   {pendingFiles.map((f, i) => (
                     <div
                       key={i}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-medium transition-all shadow-sm ${f.status === 'uploading' ? 'bg-blue-50 dark:bg-blue-900/30 border border-blue-500/30 text-blue-600 dark:text-blue-400' :
-                        f.status === 'done' ? 'bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400' :
+                      className={`relative group flex items-center gap-1.5 transition-all ${
+                        f.previewUrl ? 'rounded-lg' : 'px-3 py-1.5 rounded-xl text-[12px] font-medium shadow-sm ' + (
+                          f.status === 'uploading' ? 'bg-blue-50 dark:bg-blue-900/30 border border-blue-500/30 text-blue-600 dark:text-blue-400' :
+                          f.status === 'done' ? 'bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400' :
                           f.status === 'error' ? 'bg-red-50 dark:bg-red-900/30 border border-red-500/30 text-red-600 dark:text-red-400' :
-                            'bg-white dark:bg-[#2f2f2f] border border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-200'
-                        }`}
+                          'bg-blue-50 dark:bg-blue-900/20 border border-blue-500/20 text-primary'
+                        )
+                      }`}
                     >
-                      {f.status === 'uploading' && <div className="w-2.5 h-2.5 border border-blue-400/50 border-t-blue-400 rounded-full animate-spin" />}
-                      {f.status === 'done' && <span>✓</span>}
-                      {f.status === 'error' && <span>✗</span>}
-                      <span className="max-w-[120px] truncate">{f.name}</span>
-                      {(f.status === 'pending' || f.status === 'error') && (
-                        <button type="button" onClick={() => removePendingFile(i)} className="text-tertiary hover:text-secondary transition-colors ml-0.5">
-                          <XIcon />
-                        </button>
+                      {f.previewUrl ? (
+                        <>
+                          <img src={f.previewUrl} alt="preview" className={`w-14 h-14 rounded-lg md:w-16 md:h-16 object-cover shrink-0 border border-gray-200 dark:border-gray-700 shadow-sm transition-all ${f.status === 'uploading' ? 'opacity-50 saturate-50' : ''}`} />
+                          
+                          {f.status === 'uploading' && (
+                            <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
+                              <div className="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin drop-shadow-md" />
+                            </div>
+                          )}
+
+                          <div className="absolute -top-2 -right-2 opacity-0 group-hover:opacity-100 transition-opacity z-20">
+                            {(f.status === 'pending' || f.status === 'error') && (
+                              <button type="button" onClick={() => removePendingFile(i)} className="bg-gray-800 dark:bg-gray-700 text-white rounded-full p-1 hover:bg-gray-600 transition-colors shadow-md">
+                                <XIcon className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          {f.status === 'uploading' && <div className="w-2.5 h-2.5 border border-blue-400/50 border-t-blue-400 rounded-full animate-spin shrink-0" />}
+                          {f.status === 'done' && <span className="shrink-0">✓</span>}
+                          {f.status === 'error' && <span className="shrink-0">✗</span>}
+                          <span className="max-w-[120px] truncate">{f.name}</span>
+                          {(f.status === 'pending' || f.status === 'error') && (
+                            <button type="button" onClick={() => removePendingFile(i)} className="text-tertiary hover:text-secondary transition-colors ml-0.5">
+                              <XIcon />
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   ))}
@@ -1307,7 +1332,7 @@ export default function Chat() {
               )}
 
               <div
-                className="flex items-end gap-2 rounded-full px-3 py-2 transition-all shadow-none bg-gray-100 dark:bg-[#2f2f2f]"
+                className="flex items-end gap-2 rounded-2xl px-3 py-2 transition-all shadow-none bg-blue-50 dark:bg-blue-900/20"
               >
                 <div className="flex items-center gap-1 pb-[1px]">
                   <button
@@ -1333,12 +1358,31 @@ export default function Chat() {
                   value={input}
                   onChange={onInputChange}
                   onKeyDown={onKeyDown}
+                  onPaste={(e) => {
+                    const items = e.clipboardData?.items;
+                    const pastedFiles = [];
+                    if (items) {
+                      for (let i = 0; i < items.length; i++) {
+                        if (items[i].kind === 'file') {
+                          const file = items[i].getAsFile();
+                          if (file) pastedFiles.push(file);
+                        }
+                      }
+                    }
+                    if (pastedFiles.length > 0) {
+                      e.preventDefault();
+                      addFiles(pastedFiles);
+                    } else if (e.clipboardData?.files && e.clipboardData.files.length > 0) {
+                      e.preventDefault();
+                      addFiles(Array.from(e.clipboardData.files));
+                    }
+                  }}
                   placeholder={displayPlaceholder}
                   rows={1}
                   disabled={state.status === 'STREAMING' || state.messagesLoading}
                   autoFocus
-                  className="flex-1 bg-transparent border-0 text-[15px] text-primary outline-none resize-none max-h-40 min-h-[32px] py-1 leading-[24px] disabled:opacity-50"
-                  style={{ height: '32px', color: 'var(--color-text-primary)', caretColor: 'var(--color-accent)' }}
+                  className="flex-1 bg-transparent border-0 text-[15px] text-primary outline-none resize-none max-h-40 min-h-[32px] py-1 thin-scrollbar leading-[24px] disabled:opacity-50"
+                  style={{ color: 'var(--color-text-primary)', caretColor: 'var(--color-accent)' }}
                 />
 
               <div className="flex items-center gap-2 pr-1.5">

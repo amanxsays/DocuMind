@@ -1,18 +1,21 @@
 import React, { useState, useEffect } from 'react';
 
 const StepRow = ({ event, index, isLast, isComplete }) => {
-  const [phase, setPhase] = useState('hidden'); 
+  const [phase, setPhase] = useState(() => (isComplete ? 'done' : 'hidden')); 
 
   useEffect(() => {
+    if (isComplete) return;
     let timers = [];
     timers.push(setTimeout(() => setPhase('appear'), index * 100 + 10));
     timers.push(setTimeout(() => setPhase('active'), index * 100 + 100));
     return () => timers.forEach(clearTimeout);
-  }, [index]);
+  }, [index, isComplete]);
 
   useEffect(() => {
-    if (phase !== 'hidden' && phase !== 'appear') {
-      if (isComplete || (!isLast && event.status === 'DONE')) {
+    if (isComplete) {
+      setPhase('done');
+    } else if (phase !== 'hidden' && phase !== 'appear') {
+      if (!isLast && event.status === 'DONE') {
         setPhase('done');
       }
     }

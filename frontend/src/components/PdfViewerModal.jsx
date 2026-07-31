@@ -13,7 +13,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 export default function PdfViewerModal({ url, boundingBoxes, targetPage, onClose }) {
   const [numPages, setNumPages] = useState(null);
   const [pageNumber, setPageNumber] = useState(targetPage || 1);
-  const [scale, setScale] = useState(0.7);
+  const [scale, setScale] = useState(0.5);
   const [pageReady, setPageReady] = useState(false);
   const { theme } = useTheme();
 
@@ -26,13 +26,7 @@ export default function PdfViewerModal({ url, boundingBoxes, targetPage, onClose
     setPageReady(false);
   }, [pageNumber]);
 
-  // Prevent background scrolling
-  useEffect(() => {
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = 'auto';
-    };
-  }, []);
+  // Removed background scrolling lock as this is now rendered within the drawer
 
   function onDocumentLoadSuccess({ numPages }) {
     setNumPages(numPages);
@@ -67,7 +61,7 @@ export default function PdfViewerModal({ url, boundingBoxes, targetPage, onClose
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex flex-col bg-gray-900 overflow-hidden">
+    <div className="absolute inset-0 z-[100] flex flex-col bg-gray-900 overflow-hidden">
       <div className="flex flex-col w-full h-full overflow-hidden">
         
         {/* Header */}

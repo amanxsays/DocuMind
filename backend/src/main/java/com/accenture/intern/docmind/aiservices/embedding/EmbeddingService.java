@@ -57,9 +57,9 @@ public class EmbeddingService {
     }
 
     public Mono<Void> processAndIngest(String text, List<LayoutTextStripper.PdfTextElement> elements, String sourceType,
-            String originalFileName, String sourceUrl, Long sessionId) {
+            String originalFileName, String sourceUrl, Long sessionId, String fileHashHex) {
         return processAndIngest(text, elements, sourceType, originalFileName, originalFileName, null, null, sessionId,
-                null, sourceUrl);
+                null, sourceUrl, fileHashHex);
     }
 
     /**
@@ -74,12 +74,11 @@ public class EmbeddingService {
      * the session re-pointing in processAndIngest()/reboostExistingChunks()
      * still happens.
      */
-    public Mono<java.util.Optional<String>> findExistingSourceUrl(String text) {
-        if (text == null || text.isBlank()) {
+    public Mono<java.util.Optional<String>> findExistingSourceUrlByHash(String fileHashHex) {
+        if (fileHashHex == null || fileHashHex.isBlank()) {
             return Mono.just(java.util.Optional.empty());
         }
-        String contentHash = hashContent(text);
-        return Mono.fromCallable(() -> documentChunkRepository.findByContentHash(contentHash))
+        return Mono.fromCallable(() -> documentChunkRepository.findByContentHash(fileHashHex))
                 .subscribeOn(Schedulers.boundedElastic())
                 .map(existingChunks -> existingChunks.isEmpty()
                         ? java.util.Optional.<String>empty()
@@ -88,7 +87,7 @@ public class EmbeddingService {
 
     public Mono<Void> processAndIngest(String text, List<LayoutTextStripper.PdfTextElement> elements, String sourceType,
             String originalFileName, String enrichedFileName, String assetClassification, com.accenture.intern.docmind.aiservices.vision.SemanticImage semanticImage,
-            Long sessionId, String imageUrl, String sourceUrl) {
+            Long sessionId, String imageUrl, String sourceUrl, String fileHashHex) {
 
         log.info("=== INGESTION STARTED ===");
         log.info("SessionId={}", sessionId);
@@ -124,7 +123,8 @@ public class EmbeddingService {
             }
         }
 
-        String contentHash = hashContent(text);
+        // Use the exact byte hash for deduplication. Fall back to hashing text if none provided (e.g. legacy/Wikipedia).
+        String contentHash = (fileHashHex != null && !fileHashHex.isBlank()) ? fileHashHex : hashContent(text);
 
         // Whole-document dedup: a SHA-256 of the full raw text identifies "is this
         // the exact same document as something already in the corpus" with a single

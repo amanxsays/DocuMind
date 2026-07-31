@@ -5,5 +5,10 @@ public enum ChunkType {
     PARAGRAPH,
     IMAGE,
     WIKITABLE,
-    INFOBOX
+    INFOBOX,
+    DEFINITION_LIST,
+    BLOCKQUOTE,
+    CODE_BLOCK,
+    MATH_FORMULA,
+    GALLERY
 }

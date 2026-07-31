@@ -351,7 +351,7 @@ public class ContextBuilderService {
         List<String> directives = new ArrayList<>();
         
         // Base grounding directive
-        directives.add("Every statement must be grounded in the retrieved evidence. Do not invent facts or relationships.");
+        // directives.add("Every statement must be grounded in the retrieved evidence. Do not invent facts or relationships.");
 
         // Strategy-specific directives
         if ("CONCEPT_EXPANSION".equals(strategy)) {

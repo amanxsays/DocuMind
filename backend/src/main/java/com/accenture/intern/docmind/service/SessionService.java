@@ -336,6 +336,15 @@ public class SessionService {
                     // Ignore parsing error and leave as null
                 }
             }
+            Object evidenceGraph = null;
+            if (m.getEvidenceGraphJson() != null && !m.getEvidenceGraphJson().isEmpty()) {
+                try {
+                    evidenceGraph = mapper.readValue(m.getEvidenceGraphJson(), Object.class);
+                } catch (Exception e) {
+                    // Ignore parsing error
+                }
+            }
+            
             messageResponses.add(MessageResponse.builder()
                     .id(String.valueOf(m.getMessageId()))
                     .role(m.getRole())
@@ -344,6 +353,7 @@ public class SessionService {
                     .createdAt(m.getCreatedAt())
                     .citations(citations)
                     .visuals(visuals)
+                    .evidenceGraph(evidenceGraph)
                     .build());
         }
         return messageResponses;

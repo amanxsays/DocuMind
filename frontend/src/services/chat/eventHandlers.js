@@ -30,6 +30,15 @@ export function handleVisuals(messageId, visualsJson) {
   ];
 }
 
+export function handleEvidenceAttribution(messageId, attributionJson) {
+  return [
+    {
+      type: 'SET_EVIDENCE_ATTRIBUTION',
+      payload: { messageId, attribution: attributionJson }
+    }
+  ];
+}
+
 export function handleProgress(messageId, progressData) {
   return [
     {

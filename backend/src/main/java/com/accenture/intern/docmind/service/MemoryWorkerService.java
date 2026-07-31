@@ -121,6 +121,8 @@ public class MemoryWorkerService {
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
                     }
+                } else if (!running || (e.getMessage() != null && e.getMessage().contains("STOPPING")) || (e.getMessage() != null && e.getMessage().contains("STOPPED"))) {
+                    break;
                 } else {
                     log.error("Error polling memory jobs from Redis stream", e);
                 }

@@ -184,6 +184,19 @@ export function chatReducer(state, action) {
       }
       return state;
 
+    case 'SET_EVIDENCE_ATTRIBUTION':
+      return {
+        ...state,
+        streamingMessage: state.streamingMessage?.id === action.payload.messageId
+          ? { ...state.streamingMessage, evidenceGraph: action.payload.attribution }
+          : state.streamingMessage,
+        messages: state.messages.map(m =>
+          m.id === action.payload.messageId
+            ? { ...m, evidenceGraph: action.payload.attribution }
+            : m
+        )
+      };
+
     case 'STREAM_DONE':
       if (state.streamingMessage && state.streamingMessage.id === action.payload.messageId) {
         return {

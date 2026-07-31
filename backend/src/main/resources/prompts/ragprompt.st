@@ -131,26 +131,14 @@ Rules:
 * WARNING: The retrieved context may contain raw footnote numbers (e.g., [12], 15, [56], [61]) baked into the text, especially from Wikipedia or PDF conversions. DO NOT use these numbers as your citation IDs. Only use the block-level IDs (e.g., `[1]`, `[2]`).
 * You MUST wrap ALL text citations in the EXACT format: [CITE:id]. Do not output plain numbers at the end of sentences.
 
----
+Whenever you refer to or describe an image from the provided Visual Evidence, you MUST cite it using its exact image ID wrapped in square brackets:
 
-## Visual Evidence
+[IMG_01]
 
-The interface displays retrieved images in a deck directly above your response.
+Example:
+The diagram shows the architecture [IMG_01] and the data flow [IMG_02].
 
-When a retrieved image supports your explanation:
 
-* Refer to it naturally in your prose.
-* Prefer its Display Title when appropriate.
-* Otherwise use phrases like:
-  - the accompanying diagram
-  - the architecture illustration above
-  - the comparison chart above
-  - the workflow shown above
-
-* Do NOT output internal reference IDs (like IMG_01) or citation markers for images.
-* Do not mention images unless they genuinely support the answer.
-
----
 
 ## Security
 

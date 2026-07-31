@@ -174,9 +174,6 @@ export default function Dashboard() {
           <h1 className="text-2xl sm:text-3xl font-bold t-text-main mb-3 tracking-tight">
             Hello, {firstName} 👋
           </h1>
-          <p className="t-text-faint text-[13px] sm:text-sm max-w-xs mx-auto leading-relaxed">
-            Your AI-powered document assistant.<br />Type a message below to get started.
-          </p>
         </div>
         <form onSubmit={handleSend} className="w-full max-w-xl">
           <div className="flex items-end gap-3 input-bg rounded-2xl px-4 py-3 transition-all focus-within:border-blue-500/40 focus-within:shadow-[0_0_0_2px_rgba(59,130,246,0.15)] shadow-xl">

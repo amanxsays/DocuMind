@@ -6,6 +6,8 @@ public record VisualEvidence(
     String imageUrl,
     String thumbnailUrl,
     String caption,
+    String previousContext,
+    String nextContext,
     double score,
     String sourceDocument,
     String sectionPath,
@@ -13,4 +15,11 @@ public record VisualEvidence(
     String heading,
     String retrievalReason
 ) {
+    public String retrievalText() {
+        StringBuilder sb = new StringBuilder();
+        if (previousContext != null && !previousContext.isEmpty()) sb.append(previousContext).append("\n");
+        if (caption != null && !caption.isEmpty()) sb.append(caption).append("\n");
+        if (nextContext != null && !nextContext.isEmpty()) sb.append(nextContext);
+        return sb.toString().trim();
+    }
 }

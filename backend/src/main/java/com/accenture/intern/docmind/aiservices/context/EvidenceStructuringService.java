@@ -49,13 +49,13 @@ public class EvidenceStructuringService {
 
                 VisualEvidence updated = new VisualEvidence(
                         ve.semanticId(), stableId, ve.imageUrl(), ve.thumbnailUrl(),
-                        displayTitle, ve.score(), ve.sourceDocument(),
+                        displayTitle, ve.previousContext(), ve.nextContext(), ve.score(), ve.sourceDocument(),
                         ve.sectionPath(), ve.page(), ve.heading(), ve.retrievalReason()
                 );
                 updatedVisuals.add(updated);
 
-                structuredOutput.append(String.format("Image %d\nDisplay Title: %s\nDetails: %s\n\n",
-                        imgCounter - 1, displayTitle, ve.caption()));
+                structuredOutput.append(String.format("Image ID: %s\nDisplay Title: %s\nDetails: %s\n\n",
+                        stableId, displayTitle, ve.caption()));
             }
         }
 

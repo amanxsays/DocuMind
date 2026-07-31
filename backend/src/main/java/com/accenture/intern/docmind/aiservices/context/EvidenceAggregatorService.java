@@ -43,6 +43,8 @@ public class EvidenceAggregatorService {
                         ve.imageUrl(),
                         ve.thumbnailUrl(),
                         displayTitle,
+                        ve.previousContext(),
+                        ve.nextContext(),
                         ve.score(),
                         ve.sourceDocument(),
                         ve.sectionPath(),

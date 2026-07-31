@@ -172,46 +172,16 @@ public class AttachmentService {
             String cloudinaryPublicId = null;
             String cloudinaryResourceType = null;
 
-            // For PDF/IMAGE we can know up front (via parsed text or vision
-            // description) whether this exact content already exists somewhere
-            // in the corpus. If so, reuse its existing Cloudinary URL instead of
-            // uploading another copy of the same bytes — this is the whole point
-            // of doing parse/vision BEFORE the Cloudinary call rather than after.
-            // OTHER files have no extractable text to hash, so they always upload
-            // (no dedup signal available for them).
-            //
-            // Wrapped in its own try/catch with fail-open semantics: if parsing/
-            // vision blows up here, we fall straight through to the unconditional
-            // Cloudinary upload below exactly as before this change, rather than
-            // aborting the whole request — a dedup check is an optimization, not
-            // something that should be able to block an upload from succeeding.
-            DocumentParserService.PdfParseResult pdfParsed = null;
-            SemanticImage imageVision = null;
+            // Compute SHA-256 hash of the raw bytes for exact-match deduplication
+            String fileHashHex = null;
             String existingSourceUrl = null;
-
             try {
-                if (type == AttachmentType.PDF) {
-                    pdfParsed = parserService.parsePdfWithImages(dest);
-                    if (pdfParsed.text() != null && !pdfParsed.text().isBlank()) {
-                        existingSourceUrl = embeddingService.findExistingSourceUrl(pdfParsed.text())
-                                .block().orElse(null);
-                    }
-                } else if (type == AttachmentType.IMAGE) {
-                    String context = com.accenture.intern.docmind.aiservices.vision.ImageContextBuilder
-                            .buildStandaloneContext(originalName, null);
-                    imageVision = imageVisionService.describeImage(fileBytes, contentType, context).block();
-                    if (imageVision != null && imageVision.summary() != null && !imageVision.summary().isBlank()) {
-                        existingSourceUrl = embeddingService.findExistingSourceUrl(imageVision.toDenseEmbeddingText())
-                                .block().orElse(null);
-                    }
-                }
+                java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+                byte[] hash = digest.digest(fileBytes);
+                fileHashHex = java.util.HexFormat.of().formatHex(hash);
+                existingSourceUrl = embeddingService.findExistingSourceUrlByHash(fileHashHex).block().orElse(null);
             } catch (Exception e) {
-                log.warn(
-                        "Pre-upload parse/vision failed for '{}', will upload to Cloudinary and retry parsing below: {}",
-                        originalName, e.getMessage());
-                pdfParsed = null;
-                imageVision = null;
-                existingSourceUrl = null;
+                log.warn("Hashing failed for '{}', will upload to Cloudinary: {}", originalName, e.getMessage());
             }
 
             if (existingSourceUrl != null) {
@@ -241,69 +211,6 @@ public class AttachmentService {
                 cloudinaryResourceType = "raw";
             }
 
-            List<Mono<Void>> ingestionMonos = new ArrayList<>();
-            try {
-                if (type == AttachmentType.PDF) {
-                    // Reuse the parse from the pre-Cloudinary dedup check above when
-                    // available; if that check was skipped/failed, parse now exactly
-                    // as the original code always did.
-                    DocumentParserService.PdfParseResult parsed = pdfParsed != null
-                            ? pdfParsed
-                            : parserService.parsePdfWithImages(dest);
-
-                    if (parsed.text() != null && !parsed.text().isBlank()) {
-                        ingestionMonos.add(
-                                embeddingService.processAndIngest(parsed.text(), parsed.elements(), type.name(),
-                                        originalName, publicUrl, sessionId));
-                    }
-
-                    int imgIndex = 0;
-                    for (DocumentParserService.ExtractedImage img : parsed.images()) {
-                        imgIndex++;
-                        String extractedImageUrl = saveExtractedPdfImage(img, originalName, imgIndex);
-                        if (extractedImageUrl == null) {
-                            continue; // failed to persist this one image — skip, don't fail the whole upload
-                        }
-                        String imageSourceName = originalName + " (page " + img.pageNumber() + " image)";
-                        SemanticImage vr = img.visionResponse();
-                        ingestionMonos.add(embeddingService.processAndIngest(
-                                vr.toDenseEmbeddingText(), null, "PDF_IMAGE", imageSourceName, originalName,
-                                vr.imageType(), vr, sessionId, extractedImageUrl, publicUrl));
-                    }
-
-                    log.info("Successfully processed '{}' ({} text chunk-source, {} embedded images)",
-                            originalName, parsed.text() == null || parsed.text().isBlank() ? 0 : 1,
-                            parsed.images().size());
-
-                } else if (type == AttachmentType.TEXT) {
-                    String parsedText = parserService.parseTextFile(dest);
-                    if (parsedText != null && !parsedText.isBlank()) {
-                        ingestionMonos.add(embeddingService.processAndIngest(parsedText, null, type.name(),
-                                originalName, publicUrl, sessionId));
-                        log.info("Successfully processed '{}'", originalName);
-                    }
-                } else if (type == AttachmentType.IMAGE) {
-                    // Reuse the vision result from the pre-Cloudinary dedup check
-                    // above when available; if that check was skipped/failed, run
-                    // vision now exactly as the original code always did.
-                    SemanticImage parsedVision = imageVision != null
-                            ? imageVision
-                            : imageVisionService.describeImage(fileBytes, contentType,
-                                    com.accenture.intern.docmind.aiservices.vision.ImageContextBuilder
-                                            .buildStandaloneContext(originalName, null))
-                                    .block();
-                    if (parsedVision != null && parsedVision.summary() != null && !parsedVision.summary().isBlank()) {
-                        ingestionMonos.add(
-                                embeddingService.processAndIngest(parsedVision.toDenseEmbeddingText(), null,
-                                        type.name(), originalName, originalName, parsedVision.imageType(), parsedVision,
-                                        sessionId, publicUrl, publicUrl));
-                        log.info("Successfully processed '{}'", originalName);
-                    }
-                }
-            } catch (Exception e) {
-                log.error("Failed pre-upload parse for '{}': {}", originalName, e.getMessage());
-            }
-
             // Create background Job for ingestion
             Job job = Job.builder()
                     .type(JobType.DOCUMENT_INGESTION)
@@ -325,6 +232,7 @@ public class AttachmentService {
                     .sessionId(sessionId)
                     .userId(session.getUser().getId())
                     .sourceUrl(publicUrl)
+                    .fileHashHex(fileHashHex)
                     .build();
 
             // Synchronously mark that an ingestion is pending before queuing it
@@ -587,9 +495,6 @@ public class AttachmentService {
         }
     }
 
-    // Max attempts for each external-cleanup operation before giving up.
-    private static final int CLEANUP_MAX_RETRIES = 3;
-
     /**
      * Deletes a single attachment from the caller's Explore view.
      * <p>
@@ -598,8 +503,8 @@ public class AttachmentService {
      * The HTTP 200 is returned to the client as soon as this phase ends.
      * <p>
      * Phase 2 (background, detached): Pinecone and Cloudinary deletions
-     * run in parallel on boundedElastic threads with exponential-backoff
-     * retry, completely decoupled from the HTTP response lifecycle.
+     * are pushed to the 'cleanup_jobs' Redis stream to be handled by the
+     * CleanupWorkerService.
      * <p>
      * Ownership semantics (unchanged):
      * - Sole owner  → hard-delete everywhere (DB + Cloudinary + Pinecone).
@@ -611,61 +516,20 @@ public class AttachmentService {
                 .subscribeOn(Schedulers.boundedElastic())
                 .doOnNext(cleanup -> {
                     if (cleanup.hasExternalCleanup()) {
-                        buildParallelCleanupPipeline(cleanup, attachmentId)
-                                .subscribe(
-                                        null,
-                                        err -> log.error("Background cleanup failed for attachment #{}", attachmentId, err));
+                        com.accenture.intern.docmind.dto.job.CleanupJobPayload payload = com.accenture.intern.docmind.dto.job.CleanupJobPayload.builder()
+                                .attachmentId(attachmentId)
+                                .cloudinaryPublicId(cleanup.cloudinaryPublicId())
+                                .cloudinaryResourceType(cleanup.cloudinaryResourceType())
+                                .vectorIds(cleanup.vectorIds())
+                                .build();
+                        try {
+                            redisTemplate.opsForStream().add("cleanup_jobs", java.util.Map.of("payload", payload));
+                        } catch (Exception e) {
+                            log.error("Failed to enqueue cleanup job for attachment #{}", attachmentId, e);
+                        }
                     }
                 })
                 .map(CleanupTask::response);
-    }
-
-    /**
-     * Builds the Phase 2 pipeline: Pinecone and Cloudinary deletions run
-     * in parallel, each with exponential-backoff retry.
-     * Errors from each branch are caught and logged independently so a
-     * Cloudinary failure never prevents Pinecone cleanup (and vice versa).
-     */
-    private Mono<Void> buildParallelCleanupPipeline(CleanupTask cleanup, Long attachmentId) {
-        reactor.util.retry.Retry retrySpec = reactor.util.retry.Retry
-                .backoff(CLEANUP_MAX_RETRIES, java.time.Duration.ofSeconds(1))
-                .maxBackoff(java.time.Duration.ofSeconds(10))
-                .doBeforeRetry(signal -> log.warn(
-                        "Background cleanup retry #{} for attachment #{}: {}",
-                        signal.totalRetries() + 1, attachmentId, signal.failure().getMessage()));
-
-        Mono<Void> pineconeCleanup = Mono.empty();
-        if (cleanup.vectorIds() != null && !cleanup.vectorIds().isEmpty()) {
-            pineconeCleanup = vectorStoreService.deleteByIds(cleanup.vectorIds())
-                    .retryWhen(retrySpec)
-                    .doOnSuccess(v -> log.info("Background: deleted {} Pinecone vectors for attachment #{}",
-                            cleanup.vectorIds().size(), attachmentId))
-                    .onErrorResume(e -> {
-                        log.error("Background: gave up deleting {} Pinecone vectors for attachment #{} after {} retries",
-                                cleanup.vectorIds().size(), attachmentId, CLEANUP_MAX_RETRIES, e);
-                        return Mono.empty();
-                    });
-        }
-
-        Mono<Void> cloudinaryCleanup = Mono.empty();
-        if (cleanup.cloudinaryPublicId() != null) {
-            cloudinaryCleanup = Mono
-                    .fromRunnable(() -> cloudinaryService.deleteFile(
-                            cleanup.cloudinaryPublicId(), cleanup.cloudinaryResourceType()))
-                    .subscribeOn(Schedulers.boundedElastic())
-                    .retryWhen(retrySpec)
-                    .doOnSuccess(v -> log.info("Background: deleted Cloudinary asset '{}' for attachment #{}",
-                            cleanup.cloudinaryPublicId(), attachmentId))
-                    .onErrorResume(e -> {
-                        log.error("Background: gave up deleting Cloudinary asset '{}' for attachment #{} after {} retries",
-                                cleanup.cloudinaryPublicId(), attachmentId, CLEANUP_MAX_RETRIES, e);
-                        return Mono.empty();
-                    })
-                    .then();
-        }
-
-        // Run both in parallel; wait for both before completing.
-        return Mono.when(pineconeCleanup, cloudinaryCleanup);
     }
 
     /**
@@ -718,7 +582,9 @@ public class AttachmentService {
                             .collect(Collectors.toList());
                     // Delete chunk rows now (inside transaction) — vectors are
                     // cleaned up in the background after the response is sent.
-                    documentChunkRepository.deleteAll(chunks);
+                    // Using deleteAllInBatch to bypass optimistic locking checks
+                    // which prevents race conditions if the UI fires multiple parallel delete requests.
+                    documentChunkRepository.deleteAllInBatch(chunks);
                 }
             }
 

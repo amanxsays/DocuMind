@@ -30,17 +30,20 @@ public class RetrievalOrchestrator {
     private final RetrievalProperties retrievalProperties;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
     private final com.accenture.intern.docmind.repository.DocumentChunkRepository documentChunkRepository;
+    private final EvidenceRanker evidenceRanker;
 
     public RetrievalOrchestrator(HybridRetrievalService hybridRetrievalService,
             RerankService rerankService, MultiSignalRanker multiSignalRanker,
             RetrievalProperties retrievalProperties, com.fasterxml.jackson.databind.ObjectMapper objectMapper,
-            com.accenture.intern.docmind.repository.DocumentChunkRepository documentChunkRepository) {
+            com.accenture.intern.docmind.repository.DocumentChunkRepository documentChunkRepository,
+            EvidenceRanker evidenceRanker) {
         this.hybridRetrievalService = hybridRetrievalService;
         this.rerankService = rerankService;
         this.multiSignalRanker = multiSignalRanker;
         this.retrievalProperties = retrievalProperties;
         this.objectMapper = objectMapper;
         this.documentChunkRepository = documentChunkRepository;
+        this.evidenceRanker = evidenceRanker;
     }
 
     private record PlanRetrievalResult(
@@ -80,82 +83,9 @@ public class RetrievalOrchestrator {
 
             Mono<RetrievalResult> planRetrieval = planRetrievalMono
                 .flatMap(primary -> fallbackQualityCheck(primary, plan, question, sessionId, execPlan.getEntities(), progressSink))
-                .flatMap(result -> {
+                .map(result -> {
                     List<RetrievalCandidate> attached = attachMetadata(result.getEvidence(), plan);
-                    if (!execPlan.isVisualSearch() || attached.isEmpty()) {
-                        return Mono.just(new RetrievalResult(attached, List.of(), result.getRequestedScope(), result.getActualScope(), result.isExpandedScope(), result.getReason(), result.getTelemetry()));
-                    }
-
-                    // Extract exact source names from final text result
-                    List<String> finalSources = attached.stream()
-                        .map(c -> (String) c.chunk().getMetadata().get("sourceName"))
-                        .filter(java.util.Objects::nonNull)
-                        .distinct()
-                        .toList();
-
-                    if (finalSources.isEmpty()) {
-                        return Mono.just(new RetrievalResult(attached, List.of(), result.getRequestedScope(), result.getActualScope(), result.isExpandedScope(), result.getReason(), result.getTelemetry()));
-                    }
-                    
-                    log.info("ORCHESTRATOR: Starting SEQUENTIAL VISUAL PIPELINE grounded to sources: {}", finalSources);
-
-                    return Mono.fromCallable(() -> {
-                        // 1. Extract unique sectionPaths from the cited text chunks
-                        java.util.List<String> sectionPaths = attached.stream()
-                            .map(cand -> (String) cand.chunk().getMetadata().get("sectionPath"))
-                            .filter(java.util.Objects::nonNull)
-                            .distinct()
-                            .collect(Collectors.toList());
-
-                        // 2. Tier 1: Same Section
-                        String retrievalReason = "Same Section";
-                        List<com.accenture.intern.docmind.entity.DocumentChunk> allImages;
-                        if (!sectionPaths.isEmpty()) {
-                            allImages = documentChunkRepository.findImages(finalSources, sectionPaths);
-                        } else {
-                            allImages = new java.util.ArrayList<>();
-                        }
-
-                        // 3. Tier 2: Same Document (Fallback)
-                        if (allImages.isEmpty()) {
-                            retrievalReason = "Same Document";
-                            allImages = documentChunkRepository.findImages(finalSources, null);
-                        }
-                        
-                        // 4. Sort images by proximity to the cited text chunks
-                        String finalReason = retrievalReason;
-                        java.util.Set<String> seenUrls = new java.util.HashSet<>();
-                        List<VisualEvidence> visuals = allImages.stream()
-                            .sorted(java.util.Comparator.comparingInt(img -> getMinDistance(img, attached)))
-                            .filter(img -> {
-                                String url = img.getImageUrl();
-                                return url != null && seenUrls.add(url);
-                            })
-                            .limit(15)
-                            .map(img -> new VisualEvidence(
-                                img.getVectorId(),
-                                null,
-                                img.getImageUrl(),
-                                null,
-                                img.getContent(),
-                                1.0, // Base visual score
-                                img.getSourceName(),
-                                img.getSectionPath(),
-                                img.getPage(),
-                                img.getHeading(),
-                                finalReason
-                            )).collect(Collectors.toList());
-                        
-                        
-                        // We do not have VisualResult from repository directly, but we can capture visual metrics
-                        com.accenture.intern.docmind.dto.chat.RetrievalTelemetry updatedTelemetry = result.getTelemetry().toBuilder()
-                                .visualCandidates(allImages.size())
-                                .visualTier(retrievalReason)
-                                .visualLatency(0) // since it's immediate SQL we can leave 0 or measure it
-                                .build();
-                                
-                        return new RetrievalResult(attached, visuals, result.getRequestedScope(), result.getActualScope(), result.isExpandedScope(), result.getReason(), updatedTelemetry);
-                    }).subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic());
+                    return new RetrievalResult(attached, List.of(), result.getRequestedScope(), result.getActualScope(), result.isExpandedScope(), result.getReason(), result.getTelemetry());
                 })
                 .onErrorResume(e -> {
                      log.error("Plan {} failed: {}", plan.purpose(), e.getMessage(), e);
@@ -164,7 +94,7 @@ public class RetrievalOrchestrator {
             retrieves.add(planRetrieval);
         }
         
-        return Mono.zip(retrieves, results -> {
+        Mono<RetrievalResult> mergedTextResultMono = Mono.zip(retrieves, results -> {
             List<RetrievalCandidate> combined = new ArrayList<>();
             List<VisualEvidence> combinedVisuals = new ArrayList<>();
             boolean anyExpanded = false;
@@ -234,6 +164,73 @@ public class RetrievalOrchestrator {
                      combined.size(), combinedVisuals.size(), execPlan.getMergeOperation());
             
             return new RetrievalResult(combined, combinedVisuals, reqScope, actScope, anyExpanded, reason, mergedTelemetry);
+        });
+        
+        if (!execPlan.isVisualSearch()) {
+            return mergedTextResultMono;
+        }
+
+        log.info("ORCHESTRATOR: Starting PARALLEL SEMANTIC VISUAL PIPELINE");
+        
+        String imageQuery = execPlan.getPlans().isEmpty() ? question : execPlan.getPlans().get(0).optimizedQuery();
+        int visualPoolSize = retrievalProperties.getVisualCandidatePoolSize();
+        
+        Mono<List<RetrievalCandidate>> imageRetrievalMono = hybridRetrievalService.retrieve(
+                execPlan.getEntities(), imageQuery, sessionId, visualPoolSize, false, null, true, null)
+            .flatMap(res -> rerankService.rerank(imageQuery, res.candidates(), retrievalProperties.getMaxRerankCandidates(), sessionId))
+            .map(res -> res.candidates())
+            .onErrorResume(e -> {
+                log.error("Image retrieval failed: {}", e.getMessage(), e);
+                return Mono.just(new ArrayList<>());
+            });
+
+        return Mono.zip(mergedTextResultMono, imageRetrievalMono, (textRes, imgCands) -> {
+            List<RetrievalCandidate> rankedImages = evidenceRanker.rank(textRes.getEvidence(), imgCands);
+            
+            List<VisualEvidence> finalVisuals = rankedImages.stream().map(cand -> {
+                java.util.Map<String, Object> metadata = cand.chunk().getMetadata();
+                String rawText = cand.chunk().getText();
+                String cleanCaption = rawText;
+                String previousContext = null;
+                String nextContext = null;
+                
+                if (rawText != null) {
+                    int prevIdx = rawText.indexOf("[Previous Context]:");
+                    int captionIdx = rawText.indexOf("Image Caption: ");
+                    int nextIdx = rawText.indexOf("[Next Context]:");
+
+                    if (captionIdx != -1) {
+                        int capStart = captionIdx + "Image Caption: ".length();
+                        int capEnd = nextIdx != -1 ? nextIdx : rawText.length();
+                        cleanCaption = rawText.substring(capStart, capEnd).trim();
+                        
+                        if (prevIdx != -1 && prevIdx < captionIdx) {
+                            previousContext = rawText.substring(prevIdx + "[Previous Context]:".length(), captionIdx).trim();
+                        }
+                        
+                        if (nextIdx != -1) {
+                            nextContext = rawText.substring(nextIdx + "[Next Context]:".length()).trim();
+                        }
+                    }
+                }
+                return new VisualEvidence(
+                    cand.chunk().getId(),
+                    null,
+                    (String) metadata.get("imageUrl"),
+                    (String) metadata.get("thumbnailUrl"),
+                    cleanCaption,
+                    previousContext,
+                    nextContext,
+                    cand.finalScore(),
+                    (String) metadata.get("sourceName"),
+                    (String) metadata.get("sectionPath"),
+                    (Integer) metadata.get("page"),
+                    (String) metadata.get("heading"),
+                    cand.explanation() != null ? cand.explanation().reasoning() : "Unknown Reason"
+                );
+            }).collect(Collectors.toList());
+
+            return new RetrievalResult(textRes.getEvidence(), finalVisuals, textRes.getRequestedScope(), textRes.getActualScope(), textRes.isExpandedScope(), textRes.getReason(), textRes.getTelemetry());
         });
     }
 
@@ -578,30 +575,50 @@ public class RetrievalOrchestrator {
                     expanded.add(cand);
                     continue;
                 }
-
-                List<Integer> neighborsToFetch = java.util.List.of(idx - 1, idx + 1);
-                List<com.accenture.intern.docmind.entity.DocumentChunk> neighbors = documentChunkRepository.findBySourceNameAndChunkIndexIn(sourceName, neighborsToFetch);
+                boolean isImage = cand.chunk().getMetadata().containsKey("imageUrl");
                 
-                if (neighbors.isEmpty()) {
+                String prevText = "";
+                String nextText = "";
+
+                if (isImage) {
+                    com.accenture.intern.docmind.entity.DocumentChunk prevChunk = documentChunkRepository.findPreviousTextChunk(sourceName, idx);
+                    com.accenture.intern.docmind.entity.DocumentChunk nextChunk = documentChunkRepository.findNextTextChunk(sourceName, idx);
+                    
+                    if (prevChunk != null) {
+                        prevText = prevChunk.getContent().trim();
+                    }
+                    if (nextChunk != null) {
+                        nextText = nextChunk.getContent().trim();
+                    }
+                } else {
+                    List<Integer> neighborsToFetch = java.util.List.of(idx - 1, idx + 1);
+                    List<com.accenture.intern.docmind.entity.DocumentChunk> neighbors = documentChunkRepository.findBySourceNameAndChunkIndexIn(sourceName, neighborsToFetch);
+                    
+                    for (com.accenture.intern.docmind.entity.DocumentChunk n : neighbors) {
+                        if (n.getChunkIndex() != null) {
+                            if (n.getChunkIndex() == idx - 1) prevText = n.getContent().trim();
+                            if (n.getChunkIndex() == idx + 1) nextText = n.getContent().trim();
+                        }
+                    }
+                }
+                
+                if (prevText.isEmpty() && nextText.isEmpty()) {
                     expanded.add(cand);
                     continue;
                 }
                 
-                String prevText = "";
-                String nextText = "";
-                for (com.accenture.intern.docmind.entity.DocumentChunk n : neighbors) {
-                    if (n.getChunkIndex() != null) {
-                        if (n.getChunkIndex() == idx - 1) prevText = "[Previous Context]:\\n" + n.getContent() + "\\n\\n";
-                        if (n.getChunkIndex() == idx + 1) nextText = "\\n\\n[Next Context]:\\n" + n.getContent();
-                    }
-                }
-                
-                String newText = prevText + cand.chunk().getText() + nextText;
-                
+                // Do not pollute the main text with [Previous Context] tags.
+                // Store the context explicitly in metadata for the frontend to render cleanly.
                 java.util.Map<String, Object> newMeta = new java.util.HashMap<>(cand.chunk().getMetadata());
                 newMeta.put("contextExpanded", true);
+                if (!prevText.isEmpty()) {
+                    newMeta.put("previousContext", prevText);
+                }
+                if (!nextText.isEmpty()) {
+                    newMeta.put("nextContext", nextText);
+                }
                 
-                Document newDoc = new Document(cand.chunk().getId(), newText, newMeta);
+                Document newDoc = new Document(cand.chunk().getId(), cand.chunk().getText(), newMeta);
                 expanded.add(new RetrievalCandidate(newDoc, cand.semanticScore(), cand.entityScore(),
                         cand.metadataScore(), cand.sessionScore(), cand.finalScore(),
                         cand.matchedEntities(), cand.explanation()));

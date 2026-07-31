@@ -158,6 +158,15 @@ public class HybridRetrievalService {
     }
 
     /**
+     * Specialized fast-path retrieval for dedicated candidate image extraction based on a single concept.
+     */
+    public Mono<List<RetrievalCandidate>> retrieveImagesForConcept(String concept, Long sessionId, List<String> targetDocuments, int topK) {
+        List<EntityResolution> conceptEntity = List.of(new EntityResolution(concept, 1.0));
+        return retrieve(conceptEntity, concept, sessionId, topK, false, targetDocuments, true, null)
+                .map(com.accenture.intern.docmind.dto.chat.HybridRetrievalResult::candidates);
+    }
+
+    /**
      * Canonical full overload.
      *
      * @param entities           the named entities extracted from the query (e.g. "Classroom of the Elite").
@@ -298,9 +307,9 @@ public class HybridRetrievalService {
                         sectionMeta.put(key, new String[]{sourceName, sectionPath});
                     }
 
-                    // Pick winner by aggregate sum score
+                    // Pick winner by maximum chunk score
                     String winnerKey = sectionScores.entrySet().stream()
-                            .max(Comparator.comparingDouble(e -> e.getValue()[0]))
+                            .max(Comparator.comparingDouble(e -> e.getValue()[1]))
                             .map(Map.Entry::getKey)
                             .orElse(null);
 
@@ -326,11 +335,11 @@ public class HybridRetrievalService {
                             query, validAnchors.size(), sectionPath,
                             sumStr, avgStr, maxStr, (int) winnerCount);
 
-                    // Confidence check: if the winning section's aggregate score is below the
+                    // Confidence check: if the winning section's maximum score is below the
                     // configured threshold, don't expand — return ranked results instead
-                    if (winnerSum < retrievalProperties.getContiguousMinConfidence()) {
-                        log.warn("CONTIGUOUS: low expansion confidence (sum={} < threshold={}) for section='{}'. Falling back to ranked retrieval.",
-                                sumStr, String.format("%.3f", retrievalProperties.getContiguousMinConfidence()), sectionPath);
+                    if (winnerMax < retrievalProperties.getContiguousMinConfidence()) {
+                        log.warn("CONTIGUOUS: low expansion confidence (max={} < threshold={}) for section='{}'. Falling back to ranked retrieval.",
+                                maxStr, String.format("%.3f", retrievalProperties.getContiguousMinConfidence()), sectionPath);
                         return Mono.just(rankedAnchors);
                     }
 
@@ -401,10 +410,10 @@ public class HybridRetrievalService {
                 })
                 .doOnNext(docs -> log.info("[TIMING] keyword (Postgres BM25) concurrent search: {}ms, {} hits", System.currentTimeMillis() - t0, docs.size()));
         } else {
-            denseMono = vectorStoreService.retrieve(query, imageOnly ? 30 : candidatePoolSize, targetDocuments, imageOnly, entities, imageType)
+            denseMono = vectorStoreService.retrieve(query, candidatePoolSize, targetDocuments, imageOnly, entities, imageType)
                     .doOnNext(docs -> log.info("[TIMING] dense (Pinecone) search: {}ms, {} hits",
                             System.currentTimeMillis() - t0, docs.size()));
-            keywordMono = keywordSearch(query, imageOnly ? 30 : candidatePoolSize, imageOnly, entities, imageType, targetDocuments)
+            keywordMono = keywordSearch(query, candidatePoolSize, imageOnly, entities, imageType, targetDocuments)
                     .doOnNext(docs -> log.info("[TIMING] keyword (Postgres BM25) search: {}ms, {} hits",
                             System.currentTimeMillis() - t0, docs.size()));
         }
@@ -419,8 +428,8 @@ public class HybridRetrievalService {
                 .flatMap(fusedRes -> {
                     if (fusedRes.candidates().isEmpty() && imageOnly && entities != null && !entities.isEmpty()) {
                         log.warn("Strict metadata filter yielded 0 results. Falling back to pure semantic visual search...");
-                        Mono<List<Document>> fallbackDense = vectorStoreService.retrieve(query, 30, targetDocuments, imageOnly, null, imageType);
-                        Mono<List<Document>> fallbackKeyword = keywordSearch(query, 30, imageOnly, null, imageType, null);
+                        Mono<List<Document>> fallbackDense = vectorStoreService.retrieve(query, candidatePoolSize, targetDocuments, imageOnly, null, imageType);
+                        Mono<List<Document>> fallbackKeyword = keywordSearch(query, candidatePoolSize, imageOnly, null, imageType, null);
                         return Mono.zip(fallbackDense, fallbackKeyword)
                                 .map(tuple2 -> {
                                     List<RetrievalCandidate> fallbackFused = fuse(tuple2.getT1(), tuple2.getT2(), candidatePoolSize);

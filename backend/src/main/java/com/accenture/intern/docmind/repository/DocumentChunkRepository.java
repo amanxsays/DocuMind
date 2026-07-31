@@ -152,4 +152,10 @@ public interface DocumentChunkRepository extends JpaRepository<DocumentChunk, Lo
     List<DocumentChunk> findImages(
         @Param("sourceNames") List<String> sourceNames, 
         @Param("sectionPaths") List<String> sectionPaths);
+
+    @Query("SELECT dc FROM DocumentChunk dc WHERE dc.sourceName = :sourceName AND dc.imageUrl IS NULL AND dc.chunkIndex < :chunkIndex ORDER BY dc.chunkIndex DESC LIMIT 1")
+    DocumentChunk findPreviousTextChunk(@Param("sourceName") String sourceName, @Param("chunkIndex") int chunkIndex);
+
+    @Query("SELECT dc FROM DocumentChunk dc WHERE dc.sourceName = :sourceName AND dc.imageUrl IS NULL AND dc.chunkIndex > :chunkIndex ORDER BY dc.chunkIndex ASC LIMIT 1")
+    DocumentChunk findNextTextChunk(@Param("sourceName") String sourceName, @Param("chunkIndex") int chunkIndex);
 }

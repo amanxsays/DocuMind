@@ -64,8 +64,11 @@ public class LlmWorkerService {
     private final com.accenture.intern.docmind.service.AnalyticsService analyticsService;
     private final TransactionTemplate transactionTemplate;
     private final ChatGenerationManager chatGenerationManager;
+    private final com.accenture.intern.docmind.aiservices.retrieval.AttributionService attributionService;
 
     private final com.accenture.intern.docmind.aiservices.context.SuggestedQuestionsService suggestedQuestionsService;
+    private final QueryPreprocessor queryPreprocessor;
+    private final com.accenture.intern.docmind.aiservices.retrieval.HybridRetrievalService hybridRetrievalService;
 
     public LlmWorkerService(ChatClient.Builder chatClientBuilder,
                             ContextBuilderService contextBuilderService,
@@ -84,9 +87,14 @@ public class LlmWorkerService {
                             java.util.concurrent.ExecutorService workerExecutor,
                             com.accenture.intern.docmind.service.AnalyticsService analyticsService,
                             TransactionTemplate transactionTemplate,
-                            ChatGenerationManager chatGenerationManager) {
+                            ChatGenerationManager chatGenerationManager,
+                            QueryPreprocessor queryPreprocessor,
+                            com.accenture.intern.docmind.aiservices.retrieval.AttributionService attributionService,
+                            com.accenture.intern.docmind.aiservices.retrieval.HybridRetrievalService hybridRetrievalService) {
         this.chatClient = chatClientBuilder.build();
         this.contextBuilderService = contextBuilderService;
+        this.hybridRetrievalService = hybridRetrievalService;
+        this.queryPreprocessor = queryPreprocessor;
         this.citationService = citationService;
         this.messageRepository = messageRepository;
         this.sessionRepository = sessionRepository;
@@ -103,6 +111,8 @@ public class LlmWorkerService {
         this.analyticsService = analyticsService;
         this.transactionTemplate = transactionTemplate;
         this.chatGenerationManager = chatGenerationManager;
+        this.attributionService = attributionService;
+        this.streamOps = this.redisTemplate.opsForStream();
     }
 
     @PostConstruct
@@ -390,15 +400,90 @@ public class LlmWorkerService {
         if (chatSession.cancelled.get() || Thread.currentThread().isInterrupted()) {
             throw new GenerationCancelledException("");
         }
-        
-        ContextResult contextResult = contextBuilderService.buildContext(query, sessionId, sessionContext, stillIndexing, progressSink).block();
+        PreprocessedQuery preprocessedQuery = queryPreprocessor.process(query);
+        ContextResult contextResult = contextBuilderService.buildContext(preprocessedQuery.getRetrievalQuery(), sessionId, sessionContext, stillIndexing, progressSink).block();
 
+        // --- Phase 2: Deterministic Concept Extraction ---
+        Map<String, Integer> conceptFreqs = new HashMap<>();
+        if (contextResult.documents() != null) {
+            for (com.accenture.intern.docmind.dto.retrieval.RetrievalCandidate cand : contextResult.documents()) {
+                if (cand.chunk() != null && cand.chunk().getMetadata() != null) {
+                    List<String> combined = new java.util.ArrayList<>();
+                    String[] keys = {"entities", "topics", "objects"};
+                    for (String key : keys) {
+                        Object obj = cand.chunk().getMetadata().get(key);
+                        if (obj instanceof java.util.Collection) {
+                            combined.addAll((java.util.Collection<String>) obj);
+                        } else if (obj instanceof String[]) {
+                            combined.addAll(java.util.Arrays.asList((String[]) obj));
+                        }
+                    }
+                    for (String c : combined) {
+                        if (c != null && !c.trim().isEmpty()) {
+                            conceptFreqs.put(c.trim(), conceptFreqs.getOrDefault(c.trim(), 0) + 1);
+                        }
+                    }
+                }
+            }
+        }
+
+        List<String> topConcepts = conceptFreqs.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                .limit(3)
+                .map(Map.Entry::getKey)
+                .toList();
+
+        List<com.accenture.intern.docmind.dto.retrieval.RetrievalCandidate> candidateImages = new java.util.ArrayList<>();
+        List<com.accenture.intern.docmind.dto.chat.VisualEvidence> finalVisuals = new java.util.ArrayList<>();
+        if (contextResult.visuals() != null) {
+            finalVisuals.addAll(contextResult.visuals());
+        }
+
+        List<String> targetDocs = sessionContext.uploadedDocuments() != null ? 
+            sessionContext.uploadedDocuments().stream().map(DocumentReference::filename).toList() : java.util.Collections.emptyList();
+
+        for (String concept : topConcepts) {
+            List<com.accenture.intern.docmind.dto.retrieval.RetrievalCandidate> imgs = hybridRetrievalService.retrieveImagesForConcept(concept, sessionId, targetDocs, 2).block();
+            if (imgs != null) {
+                candidateImages.addAll(imgs);
+            }
+        }
+
+        String candidateImagesPrompt = "";
+        if (!candidateImages.isEmpty()) {
+            StringBuilder imgPrompt = new StringBuilder("\n\n[Available Candidate Images]:\n");
+            for (com.accenture.intern.docmind.dto.retrieval.RetrievalCandidate cand : candidateImages) {
+                String caption = (String) cand.chunk().getMetadata().get("caption");
+                if (caption == null) caption = (String) cand.chunk().getMetadata().get("altText");
+                String url = (String) cand.chunk().getMetadata().get("imageUrl");
+                String thumb = (String) cand.chunk().getMetadata().get("thumbnailUrl");
+                imgPrompt.append("- Image URL: ").append(url).append("\n  Caption/Description: ").append(caption != null ? caption : "N/A").append("\n");
+                
+                finalVisuals.add(new com.accenture.intern.docmind.dto.chat.VisualEvidence(
+                    cand.chunk().getId(),
+                    cand.chunk().getId(),
+                    url,
+                    thumb,
+                    caption,
+                    null,
+                    null,
+                    cand.finalScore(),
+                    (String) cand.chunk().getMetadata().get("sourceName"),
+                    (String) cand.chunk().getMetadata().get("sectionPath"),
+                    cand.chunk().getMetadata().containsKey("page") ? Integer.parseInt(cand.chunk().getMetadata().get("page").toString()) : null,
+                    null,
+                    "Concept Search Match"
+                ));
+            }
+            candidateImagesPrompt = imgPrompt.toString();
+        }
+
+        String finalUserPrompt = contextResult.prompt() + candidateImagesPrompt;
+        if (preprocessedQuery.isTranslated()) {
+            finalUserPrompt = finalUserPrompt.replace(preprocessedQuery.getRetrievalQuery(), preprocessedQuery.getOriginalQuery());
+        }
         org.springframework.ai.google.genai.GoogleGenAiChatOptions options = modelFactory.getChatOptions(session.getUser(), model);
         String finalSystemPrompt = modelFactory.injectResponseStyle(session.getUser(), contextResult.systemPrompt());
-
-        String fullResponse = streamAnswer(messageId, finalSystemPrompt, contextResult.prompt(), options, chatSession, contextResult.emptySearch());
-        progressSink.tryEmitComplete();
-
 
         List<Map<String, Object>> citations = citationService.extractCitations(contextResult.documents());
         String citationsJson = null;
@@ -408,12 +493,15 @@ public class LlmWorkerService {
         } catch (Exception ignored) {}
 
         String visualsJson = null;
-        if (contextResult.visuals() != null && !contextResult.visuals().isEmpty()) {
+        if (finalVisuals != null && !finalVisuals.isEmpty()) {
             try {
-                visualsJson = objectMapper.writeValueAsString(contextResult.visuals());
+                visualsJson = objectMapper.writeValueAsString(finalVisuals);
                 publishToken(messageId, "visuals", visualsJson);
             } catch (Exception ignored) {}
         }
+
+        String fullResponse = streamAnswer(messageId, finalSystemPrompt, finalUserPrompt, options, chatSession, contextResult.emptySearch());
+        progressSink.tryEmitComplete();
 
         // Finalize
         Message msg = messageRepository.findById(messageId).orElseThrow();
@@ -422,6 +510,26 @@ public class LlmWorkerService {
         msg.setCitationsJson(citationsJson);
         msg.setVisualsJson(visualsJson);
         messageRepository.save(msg);
+
+        // Run evidence attribution BEFORE sending done — the frontend closes the
+        // SSE stream on "done", so any event sent after is silently lost.
+        if (finalVisuals != null && !finalVisuals.isEmpty()) {
+            try {
+                String attributionJson = attributionService.attributeImages(fullResponse, contextResult.documents(), finalVisuals);
+                publishToken(messageId, "evidence_attribution", attributionJson);
+                
+                // Save to DB
+                transactionTemplate.executeWithoutResult(status -> {
+                    Message m = messageRepository.findById(messageId).orElse(null);
+                    if (m != null) {
+                        m.setEvidenceGraphJson(attributionJson);
+                        messageRepository.save(m);
+                    }
+                });
+            } catch (Exception e) {
+                log.error("Failed to perform evidence attribution", e);
+            }
+        }
 
         publishToken(messageId, "done", "");
         
