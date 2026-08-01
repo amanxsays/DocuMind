@@ -160,7 +160,7 @@ public class HybridRetrievalService {
     /**
      * Specialized fast-path retrieval for dedicated candidate image extraction based on a single concept.
      */
-    public Mono<List<RetrievalCandidate>> retrieveImagesForConcept(String concept, Long sessionId, List<String> targetDocuments, int topK) {
+    public Mono<List<RetrievalCandidate>> retrieveMediaForConcept(String concept, Long sessionId, List<String> targetDocuments, int topK) {
         List<EntityResolution> conceptEntity = List.of(new EntityResolution(concept, 1.0));
         return retrieve(conceptEntity, concept, sessionId, topK, false, targetDocuments, true, null)
                 .map(com.accenture.intern.docmind.dto.chat.HybridRetrievalResult::candidates);
@@ -179,14 +179,14 @@ public class HybridRetrievalService {
      * @param candidatePoolSize  topK per retriever before RRF fusion
      * @param skipWholeDocument  when true, bypasses findUniquelyMatchedSource entirely;
      *                           set by the RetrievalOrchestrator based on query provenance
-     * @param imageOnly          when true, restricts both dense and keyword retrieval to chunks of type IMAGE.
+     * @param mediaOnly          when true, restricts both dense and keyword retrieval to chunks of type IMAGE.
      */
     public Mono<com.accenture.intern.docmind.dto.chat.HybridRetrievalResult> retrieve(List<EntityResolution> entities, String retrievalQuery,
-            Long sessionId, int candidatePoolSize, boolean skipWholeDocument, List<String> targetDocuments, boolean imageOnly, String imageType) {
+            Long sessionId, int candidatePoolSize, boolean skipWholeDocument, List<String> targetDocuments, boolean mediaOnly, String mediaType) {
         long t0 = System.currentTimeMillis();
 
         if (skipWholeDocument) {
-            return rankedRetrieve(retrievalQuery, sessionId, t0, candidatePoolSize, targetDocuments, imageOnly, entities, imageType);
+            return rankedRetrieve(retrievalQuery, sessionId, t0, candidatePoolSize, targetDocuments, mediaOnly, entities, mediaType);
         }
 
         Mono<String> matchedSourceMono;
@@ -199,14 +199,14 @@ public class HybridRetrievalService {
         return matchedSourceMono
                 .flatMap(matchedSource -> {
                     log.info(
-                            "Query matched single source '{}' - using whole-document retrieval (capped), skipping corpus-wide ranking, imageOnly: {}",
-                            matchedSource, imageOnly);
+                            "Query matched single source '{}' - using whole-document retrieval (capped), skipping corpus-wide ranking, mediaOnly: {}",
+                            matchedSource, mediaOnly);
                     return Mono.fromCallable(
                             () -> {
                                 List<DocumentChunk> chunks = documentChunkRepository.findBySourceNameIgnoreCaseOrderByChunkIndexAsc(matchedSource);
-                                if (imageOnly) {
+                                if (mediaOnly) {
                                     chunks = chunks.stream()
-                                            .filter(c -> (c.getImageUrl() != null && !c.getImageUrl().isEmpty()) || "IMAGE".equalsIgnoreCase(c.getSourceType()) || "PDF_IMAGE".equalsIgnoreCase(c.getSourceType()))
+                                            .filter(c -> (c.getMediaUrl() != null && !c.getMediaUrl().isEmpty()) || "IMAGE".equalsIgnoreCase(c.getSourceType()) || "PDF_IMAGE".equalsIgnoreCase(c.getSourceType()) || "VIDEO".equalsIgnoreCase(c.getSourceType()) || "AUDIO".equalsIgnoreCase(c.getSourceType()))
                                             .collect(Collectors.toList());
                                 }
                                 if (chunks.size() > 60) {
@@ -225,7 +225,7 @@ public class HybridRetrievalService {
                             })
                             .subscribeOn(Schedulers.boundedElastic());
                 })
-                .switchIfEmpty(Mono.defer(() -> rankedRetrieve(retrievalQuery, sessionId, t0, candidatePoolSize, targetDocuments, imageOnly, entities, imageType)));
+                .switchIfEmpty(Mono.defer(() -> rankedRetrieve(retrievalQuery, sessionId, t0, candidatePoolSize, targetDocuments, mediaOnly, entities, mediaType)));
     }
 
 
@@ -374,25 +374,25 @@ public class HybridRetrievalService {
     }
 
 
-    private Mono<com.accenture.intern.docmind.dto.chat.HybridRetrievalResult> rankedRetrieve(String query, Long sessionId, long t0, int candidatePoolSize, List<String> targetDocuments, boolean imageOnly, List<EntityResolution> entities, String imageType) {
+    private Mono<com.accenture.intern.docmind.dto.chat.HybridRetrievalResult> rankedRetrieve(String query, Long sessionId, long t0, int candidatePoolSize, List<String> targetDocuments, boolean mediaOnly, List<EntityResolution> entities, String mediaType) {
         Mono<List<Document>> denseMono;
         Mono<List<Document>> keywordMono;
 
-        if (targetDocuments != null && targetDocuments.size() > 1 && !imageOnly) {
+        if (targetDocuments != null && targetDocuments.size() > 1 && !mediaOnly) {
             int guaranteedCount = 5;
             
             Mono<List<Document>> guaranteedDense = reactor.core.publisher.Flux.fromIterable(targetDocuments)
-                .flatMap(doc -> vectorStoreService.retrieve(query, guaranteedCount, List.of(doc), imageOnly, entities, imageType), 4)
+                .flatMap(doc -> vectorStoreService.retrieve(query, guaranteedCount, List.of(doc), mediaOnly, entities, mediaType), 4)
                 .collectList()
                 .map(lists -> lists.stream().flatMap(List::stream).collect(Collectors.toList()));
                 
             Mono<List<Document>> guaranteedKeyword = reactor.core.publisher.Flux.fromIterable(targetDocuments)
-                .flatMap(doc -> keywordSearch(query, guaranteedCount, imageOnly, entities, imageType, List.of(doc)), 4)
+                .flatMap(doc -> keywordSearch(query, guaranteedCount, mediaOnly, entities, mediaType, List.of(doc)), 4)
                 .collectList()
                 .map(lists -> lists.stream().flatMap(List::stream).collect(Collectors.toList()));
 
-            Mono<List<Document>> globalDense = vectorStoreService.retrieve(query, candidatePoolSize, targetDocuments, imageOnly, entities, imageType);
-            Mono<List<Document>> globalKeyword = keywordSearch(query, candidatePoolSize, imageOnly, entities, imageType, targetDocuments);
+            Mono<List<Document>> globalDense = vectorStoreService.retrieve(query, candidatePoolSize, targetDocuments, mediaOnly, entities, mediaType);
+            Mono<List<Document>> globalKeyword = keywordSearch(query, candidatePoolSize, mediaOnly, entities, mediaType, targetDocuments);
             
             denseMono = Mono.zip(guaranteedDense, globalDense, (List<Document> t1, List<Document> t2) -> {
                     Map<String, Document> byId = new LinkedHashMap<>();
@@ -410,10 +410,10 @@ public class HybridRetrievalService {
                 })
                 .doOnNext(docs -> log.info("[TIMING] keyword (Postgres BM25) concurrent search: {}ms, {} hits", System.currentTimeMillis() - t0, docs.size()));
         } else {
-            denseMono = vectorStoreService.retrieve(query, candidatePoolSize, targetDocuments, imageOnly, entities, imageType)
+            denseMono = vectorStoreService.retrieve(query, candidatePoolSize, targetDocuments, mediaOnly, entities, mediaType)
                     .doOnNext(docs -> log.info("[TIMING] dense (Pinecone) search: {}ms, {} hits",
                             System.currentTimeMillis() - t0, docs.size()));
-            keywordMono = keywordSearch(query, candidatePoolSize, imageOnly, entities, imageType, targetDocuments)
+            keywordMono = keywordSearch(query, candidatePoolSize, mediaOnly, entities, mediaType, targetDocuments)
                     .doOnNext(docs -> log.info("[TIMING] keyword (Postgres BM25) search: {}ms, {} hits",
                             System.currentTimeMillis() - t0, docs.size()));
         }
@@ -426,10 +426,10 @@ public class HybridRetrievalService {
                     return new com.accenture.intern.docmind.dto.chat.HybridRetrievalResult(fused, tuple.getT1().size(), tuple.getT2().size(), fused.size(), denseLatency, keywordLatency, System.currentTimeMillis() - t0);
                 })
                 .flatMap(fusedRes -> {
-                    if (fusedRes.candidates().isEmpty() && imageOnly && entities != null && !entities.isEmpty()) {
+                    if (fusedRes.candidates().isEmpty() && mediaOnly && entities != null && !entities.isEmpty()) {
                         log.warn("Strict metadata filter yielded 0 results. Falling back to pure semantic visual search...");
-                        Mono<List<Document>> fallbackDense = vectorStoreService.retrieve(query, candidatePoolSize, targetDocuments, imageOnly, null, imageType);
-                        Mono<List<Document>> fallbackKeyword = keywordSearch(query, candidatePoolSize, imageOnly, null, imageType, null);
+                        Mono<List<Document>> fallbackDense = vectorStoreService.retrieve(query, candidatePoolSize, targetDocuments, mediaOnly, null, mediaType);
+                        Mono<List<Document>> fallbackKeyword = keywordSearch(query, candidatePoolSize, mediaOnly, null, mediaType, null);
                         return Mono.zip(fallbackDense, fallbackKeyword)
                                 .map(tuple2 -> {
                                     List<RetrievalCandidate> fallbackFused = fuse(tuple2.getT1(), tuple2.getT2(), candidatePoolSize);
@@ -449,7 +449,7 @@ public class HybridRetrievalService {
                 });
     }
 
-    private Mono<List<Document>> keywordSearch(String query, int topK, boolean imageOnly, List<EntityResolution> entities, String imageType, List<String> targetDocuments) {
+    private Mono<List<Document>> keywordSearch(String query, int topK, boolean mediaOnly, List<EntityResolution> entities, String mediaType, List<String> targetDocuments) {
         String[] tokens = query.toLowerCase().split("\\s+");
         if (tokens.length < 3) {
             log.info("[ROUTING] BM25 skipped — query too short");
@@ -457,12 +457,12 @@ public class HybridRetrievalService {
         }
 
         return Mono.fromCallable(() -> {
-                    if (imageOnly) {
+                    if (mediaOnly) {
                         if (entities != null && !entities.isEmpty()) {
                             List<String> tags = entities.stream().map(EntityResolution::canonicalEntity).toList();
-                            return documentChunkRepository.keywordSearchImagesWithTags(query, tags, topK, null);
+                            return documentChunkRepository.keywordSearchMediaWithTags(query, tags, topK, null);
                         } else {
-                            return documentChunkRepository.keywordSearchImages(query, topK, null);
+                            return documentChunkRepository.keywordSearchMedia(query, topK, null);
                         }
                     } else {
                         if (targetDocuments != null && !targetDocuments.isEmpty()) {
@@ -488,9 +488,9 @@ public class HybridRetrievalService {
         metadata.put("chunkIndex", chunk.getChunkIndex() == null ? 0 : chunk.getChunkIndex());
         metadata.put("sessionId", chunk.getSessionId());
         metadata.put("retrievalPath", "bm25");
-        if (chunk.getImageUrl() != null && !chunk.getImageUrl().isBlank()) {
-            metadata.put("imageUrl", chunk.getImageUrl());
-            metadata.put("isImage", true);
+        if (chunk.getMediaUrl() != null && !chunk.getMediaUrl().isBlank()) {
+            metadata.put("mediaUrl", chunk.getMediaUrl());
+            metadata.put("isMedia", true);
         }
         // Without this, any chunk surfaced via the BM25/Postgres path (or
         // whole-document retrieval, which also goes through this method) loses

@@ -214,9 +214,9 @@ public class EmbeddingService {
             if (chunk.metadata() != null) {
                 metadata.putAll(chunk.metadata());
             }
-            if (metadata.containsKey("imageUrl") || "IMAGE".equals(chunk.type().name())
-                    || "PDF_IMAGE".equals(chunk.type().name())) {
-                metadata.put("isImage", true);
+            if (metadata.containsKey("mediaUrl") || "IMAGE".equals(chunk.type().name())
+                    || "PDF_IMAGE".equals(chunk.type().name()) || "VIDEO".equals(chunk.type().name()) || "AUDIO".equals(chunk.type().name()) || "GALLERY".equals(chunk.type().name())) {
+                metadata.put("isMedia", true);
             }
 
             return new Document(UUID.randomUUID().toString(), content, metadata);
@@ -304,14 +304,23 @@ public class EmbeddingService {
                             metadata.put("technologies", java.util.Arrays.asList(chunk.getTechnologies()));
                         if (chunk.getRelationships() != null && chunk.getRelationships().length > 0)
                             metadata.put("relationships", java.util.Arrays.asList(chunk.getRelationships()));
-                        if (chunk.getImageType() != null)
-                            metadata.put("imageType", chunk.getImageType());
+                        if (chunk.getMediaType() != null)
+                            metadata.put("mediaType", chunk.getMediaType());
                         metadata.put("sourceType", chunk.getSourceType());
                         metadata.put("chunkIndex", chunk.getChunkIndex() == null ? 0 : chunk.getChunkIndex());
                         metadata.put("sessionId", sessionId);
-                        if (chunk.getImageUrl() != null && !chunk.getImageUrl().isBlank()) {
-                            metadata.put("imageUrl", chunk.getImageUrl());
-                            metadata.put("isImage", true);
+                        if (chunk.getMediaUrl() != null && !chunk.getMediaUrl().isBlank()) {
+                            metadata.put("mediaUrl", chunk.getMediaUrl());
+                            metadata.put("isMedia", true);
+                        }
+                        if (chunk.getOrigin() != null && !chunk.getOrigin().isBlank()) {
+                            metadata.put("origin", chunk.getOrigin());
+                        }
+                        if (chunk.getProvider() != null && !chunk.getProvider().isBlank()) {
+                            metadata.put("provider", chunk.getProvider());
+                        }
+                        if (chunk.getThumbnailUrl() != null && !chunk.getThumbnailUrl().isBlank()) {
+                            metadata.put("thumbnailUrl", chunk.getThumbnailUrl());
                         }
                         if (chunk.getSourceUrl() != null && !chunk.getSourceUrl().isBlank()) {
                             metadata.put("sourceUrl", chunk.getSourceUrl());
@@ -491,12 +500,15 @@ public class EmbeddingService {
                                 .objects(semanticImage != null && semanticImage.objects() != null ? semanticImage.objects().toArray(new String[0]) : null)
                                 .technologies(semanticImage != null && semanticImage.technologies() != null ? semanticImage.technologies().toArray(new String[0]) : null)
                                 .relationships(semanticImage != null && semanticImage.relationships() != null ? semanticImage.relationships().toArray(new String[0]) : null)
-                                .imageType(semanticImage != null ? semanticImage.imageType() : null)
+                                .mediaType((String) doc.getMetadata().get("mediaType"))
+                                .origin((String) doc.getMetadata().get("origin"))
+                                .provider((String) doc.getMetadata().get("provider"))
                                 .sourceType(sourceType)
                                 .contentHash(contentHash)
                                 .chunkIndex(((Number) doc.getMetadata().getOrDefault("chunkIndex", 0)).intValue())
                                 .totalChunks(((Number) doc.getMetadata().getOrDefault("totalChunks", 0)).intValue())
-                                .imageUrl((String) doc.getMetadata().get("imageUrl"))
+                                .mediaUrl((String) doc.getMetadata().get("mediaUrl"))
+                                .thumbnailUrl((String) doc.getMetadata().get("thumbnailUrl"))
                                 .sourceUrl((String) doc.getMetadata().get("sourceUrl"))
                                 .boundingBoxes(boundingBoxesJson)
                                 .page((Integer) doc.getMetadata().get("page"))
@@ -622,15 +634,18 @@ public class EmbeddingService {
                     if (semanticImage.objects() != null && !semanticImage.objects().isEmpty()) meta.put("objects", semanticImage.objects());
                     if (semanticImage.technologies() != null && !semanticImage.technologies().isEmpty()) meta.put("technologies", semanticImage.technologies());
                     if (semanticImage.relationships() != null && !semanticImage.relationships().isEmpty()) meta.put("relationships", semanticImage.relationships());
-                    if (semanticImage.imageType() != null && !semanticImage.imageType().isBlank()) meta.put("imageType", semanticImage.imageType());
+                    if (semanticImage.imageType() != null && !semanticImage.imageType().isBlank()) meta.put("mediaType", "IMAGE");
                 }
                 meta.put("chunkIndex", chunkIndex);
                 meta.put("sessionId", sessionId);
                 if (imageUrl != null && !imageUrl.isBlank()) {
-                    meta.put("imageUrl", imageUrl);
+                    meta.put("mediaUrl", imageUrl);
                 }
                 if ("IMAGE".equalsIgnoreCase(sourceType) || "PDF_IMAGE".equalsIgnoreCase(sourceType) || (imageUrl != null && !imageUrl.isBlank())) {
-                    meta.put("isImage", true);
+                    meta.put("isMedia", true);
+                    meta.put("origin", "PDF");
+                    meta.put("provider", "Uploaded Document");
+                    if (!meta.containsKey("mediaType")) meta.put("mediaType", "IMAGE");
                 }
                 if (sourceUrl != null && !sourceUrl.isBlank())
                     meta.put("sourceUrl", sourceUrl);
@@ -709,18 +724,21 @@ public class EmbeddingService {
                 if (semanticImage.objects() != null && !semanticImage.objects().isEmpty()) doc.getMetadata().put("objects", semanticImage.objects());
                 if (semanticImage.technologies() != null && !semanticImage.technologies().isEmpty()) doc.getMetadata().put("technologies", semanticImage.technologies());
                 if (semanticImage.relationships() != null && !semanticImage.relationships().isEmpty()) doc.getMetadata().put("relationships", semanticImage.relationships());
-                if (semanticImage.imageType() != null && !semanticImage.imageType().isBlank()) doc.getMetadata().put("imageType", semanticImage.imageType());
+                if (semanticImage.imageType() != null && !semanticImage.imageType().isBlank()) doc.getMetadata().put("mediaType", "IMAGE");
             }
         }
 
-        // Attach isImage and imageUrl if this is an image-backed chunk
+        // Attach isMedia and mediaUrl if this is an image-backed chunk
         boolean isImageType = "IMAGE".equalsIgnoreCase(sourceType) || "PDF_IMAGE".equalsIgnoreCase(sourceType);
         for (Document doc : docs) {
             if (imageUrl != null && !imageUrl.isBlank()) {
-                doc.getMetadata().put("imageUrl", imageUrl);
+                doc.getMetadata().put("mediaUrl", imageUrl);
             }
-            if (isImageType || (imageUrl != null && !imageUrl.isBlank())) {
-                doc.getMetadata().put("isImage", true);
+            if (isImageType || doc.getMetadata().containsKey("mediaUrl")) {
+                doc.getMetadata().put("isMedia", true);
+                doc.getMetadata().put("origin", "PDF");
+                doc.getMetadata().put("provider", "Uploaded Document");
+                if (!doc.getMetadata().containsKey("mediaType")) doc.getMetadata().put("mediaType", "IMAGE");
             }
         }
 

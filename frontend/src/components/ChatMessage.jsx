@@ -1,6 +1,6 @@
 import React, { memo, useState } from 'react';
 import ThinkingProcess from './ThinkingProcess.jsx';
-import ImageDeck from './ImageDeck.jsx';
+import EvidenceDeck from './EvidenceDeck.jsx';
 import Streaming from './Streaming.jsx';
 
 const ChatMessage = memo(function ChatMessage({ msg, isStreaming, setActiveCitation, showSuggestBulb, onSuggestQuestions, isGeneratingQuestions, isProcessingUpload, ingestionStatus, pendingFiles }) {
@@ -34,8 +34,8 @@ const ChatMessage = memo(function ChatMessage({ msg, isStreaming, setActiveCitat
     const ids = new Set();
     if (msg.evidenceGraph && msg.evidenceGraph.payload && msg.evidenceGraph.payload.paragraphs) {
       msg.evidenceGraph.payload.paragraphs.forEach(p => {
-        if (p.evidence && p.evidence.images) {
-          p.evidence.images.forEach(img => {
+        if (p.evidence && p.evidence.media) {
+          p.evidence.media.forEach(img => {
             if (img.score > 0.5) ids.add(img.id);
           });
         }
@@ -47,15 +47,13 @@ const ChatMessage = memo(function ChatMessage({ msg, isStreaming, setActiveCitat
   const textCitedImageIds = React.useMemo(() => {
     const ids = new Set();
     if (msg.text) {
-      // Match both bracketed [IMG_01] and bare IMG_01 references
-      const bracketedRegex = /\[((?:CITE:\s*)?[A-Z0-9_]+(?:\s*,\s*(?:CITE:\s*)?[A-Z0-9_]+)*)\]/gi;
-      const bareImgRegex = /\bIMG_\d+\b/gi;
+      // Whitelist: only match [MEDIA_01] style IDs explicitly — nothing else
+      const mediaRegex = /\[([A-Z]+_\d+)(?:\s*,\s*[A-Z]+_\d+)*\]/gi;
+      const bareImgRegex = /\b[A-Z]+_\d+\b/gi;
       let match;
-      while ((match = bracketedRegex.exec(msg.text)) !== null) {
-        const parts = match[1].split(',').map(s => s.replace(/CITE:\s*/gi, '').trim()).filter(Boolean);
-        parts.forEach(id => {
-          if (id.toUpperCase().startsWith('IMG_')) ids.add(id);
-        });
+      while ((match = mediaRegex.exec(msg.text)) !== null) {
+        const parts = match[0].slice(1,-1).split(',').map(s => s.trim()).filter(Boolean);
+        parts.forEach(id => ids.add(id.toUpperCase()));
       }
       while ((match = bareImgRegex.exec(msg.text)) !== null) {
         ids.add(match[0].toUpperCase());
@@ -88,7 +86,7 @@ const ChatMessage = memo(function ChatMessage({ msg, isStreaming, setActiveCitat
       targetParagraphIndex = paragraphs.findIndex(p => p.includes(clickedIdStr));
     } else if (clickedImageId && msg.evidenceGraph?.payload?.paragraphs) {
       targetParagraphIndex = msg.evidenceGraph.payload.paragraphs.findIndex(p => 
-        p.evidence?.images?.some(img => img.id === clickedImageId && img.score > 0.5)
+        p.evidence?.media?.some(img => img.id === clickedImageId && img.score > 0.5)
       );
     }
 
@@ -103,14 +101,22 @@ const ChatMessage = memo(function ChatMessage({ msg, isStreaming, setActiveCitat
     const imgIds = new Set();
     
     // 1. Extract text citations deterministically from the paragraph
-    const combinedRegex = /\[((?:CITE:\s*)?[A-Z0-9_]+(?:\s*,\s*(?:CITE:\s*)?[A-Z0-9_]+)*)\]/gi;
+    // Only match numeric IDs like [1], [CITE:2] or media IDs like [MEDIA_01]
+    const combinedRegex = /\[((?:CITE:\s*)?\d+|MEDIA_\d+)(?:\s*,\s*(?:(?:CITE:\s*)?\d+|MEDIA_\d+))*\]/gi;
     let match;
     while ((match = combinedRegex.exec(targetParagraph)) !== null) {
-      const parts = match[1].split(',').map(s => s.replace(/CITE:\s*/gi, '').trim()).filter(Boolean);
-      parts.forEach(p => textIds.add(parseInt(p, 10)));
+      const parts = match[0].slice(1,-1).split(',').map(s => s.replace(/CITE:\s*/gi, '').trim()).filter(Boolean);
+      parts.forEach(p => {
+        if (/^MEDIA_\d+$/i.test(p)) {
+          imgIds.add(p.toUpperCase());
+        } else {
+          const n = parseInt(p, 10);
+          if (!isNaN(n)) textIds.add(n);
+        }
+      });
     }
     
-    // 2. Extract image citations from the evidence graph for this paragraph
+    // 2. Extract media citations from the evidence graph for this paragraph
     if (msg.evidenceGraph?.payload?.paragraphs) {
       const pData = msg.evidenceGraph.payload.paragraphs[targetParagraphIndex]; // The evidence graph array is 1-to-1 with split paragraphs (0-indexed array vs 0-indexed split) Wait, the backend uses validParagraphs, which filters empty ones. Let's match IDs.
       // Wait, in backend `id` is `pIdx + 1`. So we should match on `pData.id === targetParagraphIndex + 1` if we don't filter empty paragraphs. But let's just find the pData by assuming index matches if we filter empty paragraphs here.
@@ -122,8 +128,8 @@ const ChatMessage = memo(function ChatMessage({ msg, isStreaming, setActiveCitat
 
     if (validTargetIndex !== -1 && msg.evidenceGraph?.payload?.paragraphs) {
        const pData = msg.evidenceGraph.payload.paragraphs.find(p => p.id === validTargetIndex + 1);
-       if (pData?.evidence?.images) {
-          pData.evidence.images.forEach(img => {
+       if (pData?.evidence?.media) {
+          pData.evidence.media.forEach(img => {
             if (img.score > 0.5) imgIds.add(img.id);
           });
        }
@@ -177,17 +183,21 @@ const ChatMessage = memo(function ChatMessage({ msg, isStreaming, setActiveCitat
                 />
               )}
 
-              {isBot && !isStreaming && msg.text && msg.visuals?.length > 0 && !msg.evidenceGraph && (
-                <div className="flex items-center gap-2 text-[13px] text-purple-500/70 animate-pulse mt-2 mb-3 px-2 py-1.5 bg-purple-500/10 rounded-lg w-fit">
-                  <svg className="w-4 h-4 animate-spin-slow" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14M14 8h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                  </svg>
-                  Attributing visual evidence...
-                </div>
-              )}
-
-              {isBot && citedVisuals.length > 0 && (
-                <ImageDeck images={citedVisuals} onImageClick={(img) => setActiveOverlayImage(img.imageUrl)} />
+              {isBot && citedVisuals && citedVisuals.length > 0 && (
+                <EvidenceDeck 
+                  media={citedVisuals} 
+                  collapsed={true}
+                  onMediaClick={(img) => {
+                    const url = img.mediaUrl || img.imageUrl || img.url;
+                    const isVideo = img.type === 'VIDEO' || img.mediaType === 'VIDEO' || (url && (url.includes('youtube.com') || url.includes('youtu.be') || url.includes('vimeo.com') || url.endsWith('.mp4') || url.endsWith('.webm')));
+                    const isAudio = img.type === 'AUDIO' || img.mediaType === 'AUDIO' || (url && (url.endsWith('.mp3') || url.endsWith('.ogg') || url.endsWith('.wav')));
+                    if (isVideo || isAudio) {
+                      window.open(url, '_blank', 'noopener,noreferrer');
+                    } else {
+                      setActiveOverlayImage(url);
+                    }
+                  }} 
+                />
               )}
 
               {isBot

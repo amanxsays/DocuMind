@@ -20,17 +20,17 @@ public class AttributionService {
     private final ObjectMapper objectMapper;
     
     /**
-     * Minimum cross-encoder score required to attribute an image to a paragraph.
-     * Any image scoring below this is not shown for that paragraph.
+     * Minimum cross-encoder score required to attribute an media to a paragraph.
+     * Any media scoring below this is not shown for that paragraph.
      */
     @Value("${docmind.attribution.cross-encoder-threshold:0.55}")
     private double crossEncoderThreshold;
 
     /**
-     * Maximum number of images to attribute per paragraph.
+     * Maximum number of media to attribute per paragraph.
      */
-    @Value("${docmind.attribution.max-images-per-paragraph:4}")
-    private int maxImagesPerParagraph;
+    @Value("${docmind.attribution.max-evidence-per-paragraph:4}")
+    private int maxEvidencePerParagraph;
 
     public AttributionService(RerankService rerankService, ObjectMapper objectMapper) {
         this.rerankService = rerankService;
@@ -38,17 +38,17 @@ public class AttributionService {
     }
 
     /**
-     * Deterministic image attribution using the local ONNX cross-encoder.
+     * Deterministic media attribution using the local ONNX cross-encoder.
      * <p>
-     * For each paragraph in the generated answer, scores every candidate image
-     * caption against the paragraph text. All images exceeding the threshold
-     * are attributed (up to maxImagesPerParagraph), sorted by score descending.
-     * If no image exceeds the threshold, no image is shown — and that's correct.
+     * For each paragraph in the generated answer, scores every candidate media
+     * caption against the paragraph text. All medias exceeding the threshold
+     * are attributed (up to maxMediasPerParagraph), sorted by score descending.
+     * If no media exceeds the threshold, no media is shown — and that's correct.
      * <p>
      * Cost: ₹0 (local inference only, no API calls).
      */
-    public String attributeImages(String generatedAnswer, List<RetrievalCandidate> textCandidates, List<VisualEvidence> visualCandidates) {
-        if (visualCandidates == null || visualCandidates.isEmpty()) {
+    public String attributeEvidence(String generatedAnswer, List<RetrievalCandidate> textCandidates, List<VisualEvidence> candidateMedia) {
+        if (candidateMedia == null || candidateMedia.isEmpty()) {
             return "{\"type\":\"evidence_attribution\",\"version\":1,\"payload\":{\"paragraphs\":[]}}";
         }
 
@@ -62,9 +62,9 @@ public class AttributionService {
             }
         }
         
-        List<String> imageCaptions = new ArrayList<>();
-        for (VisualEvidence ve : visualCandidates) {
-            imageCaptions.add(ve.caption() != null ? ve.caption() : "");
+        List<String> mediaDescriptions = new ArrayList<>();
+        for (VisualEvidence ve : candidateMedia) {
+            mediaDescriptions.add(ve.caption() != null ? ve.caption() : "");
         }
 
         ObjectNode rootNode = objectMapper.createObjectNode();
@@ -78,9 +78,9 @@ public class AttributionService {
 
         for (int pIdx = 0; pIdx < validParagraphs.size(); pIdx++) {
             String paragraph = validParagraphs.get(pIdx);
-            double[] scores = rerankService.scorePairs(paragraph, imageCaptions);
+            double[] scores = rerankService.scorePairs(paragraph, mediaDescriptions);
             
-            // Collect all images that exceed the threshold, sorted by score descending
+            // Collect all media that exceed the threshold, sorted by score descending
             List<int[]> qualifying = new ArrayList<>(); // [index, score*1000 for sorting]
             for (int i = 0; i < scores.length; i++) {
                 if (scores[i] >= crossEncoderThreshold) {
@@ -92,21 +92,21 @@ public class AttributionService {
             ObjectNode pNode = paragraphsNode.addObject();
             pNode.put("id", pIdx + 1);
             ObjectNode evidenceNode = pNode.putObject("evidence");
-            ArrayNode imagesNode = evidenceNode.putArray("images");
+            ArrayNode mediaNode = evidenceNode.putArray("media");
             
             int attachedCount = 0;
-            for (int q = 0; q < Math.min(qualifying.size(), maxImagesPerParagraph); q++) {
+            for (int q = 0; q < Math.min(qualifying.size(), maxEvidencePerParagraph); q++) {
                 int imgIdx = qualifying.get(q)[0];
                 double score = scores[imgIdx];
                 
-                ObjectNode imgNode = imagesNode.addObject();
-                imgNode.put("id", visualCandidates.get(imgIdx).stableId());
+                ObjectNode imgNode = mediaNode.addObject();
+                imgNode.put("id", candidateMedia.get(imgIdx).stableId());
                 imgNode.put("score", score);
                 imgNode.put("source", "cross_encoder");
                 attachedCount++;
                 
-                log.debug("Attribution: Paragraph {} → Image '{}' (score: {})", 
-                    pIdx + 1, visualCandidates.get(imgIdx).stableId(), String.format("%.3f", score));
+                log.debug("Attribution: Paragraph {} → Evidence '{}' (score: {})", 
+                    pIdx + 1, candidateMedia.get(imgIdx).stableId(), String.format("%.3f", score));
             }
             
             if (attachedCount > 0) {
@@ -117,8 +117,8 @@ public class AttributionService {
         }
 
         long elapsed = System.currentTimeMillis() - startTime;
-        log.info("Attribution Summary: {} paragraphs | {} with images | {} without | threshold: {} | max/paragraph: {} | {}ms (cross-encoder only, ₹0 API cost)",
-                validParagraphs.size(), totalAttributed, skippedParagraphs, crossEncoderThreshold, maxImagesPerParagraph, elapsed);
+        log.info("Attribution Summary: {} paragraphs | {} with evidence | {} without | threshold: {} | max/paragraph: {} | {}ms (cross-encoder only, ₹0 API cost)",
+                validParagraphs.size(), totalAttributed, skippedParagraphs, crossEncoderThreshold, maxEvidencePerParagraph, elapsed);
 
         try {
             return objectMapper.writeValueAsString(rootNode);

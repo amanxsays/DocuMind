@@ -75,27 +75,30 @@ export default function CitationDrawer({ citations, onClose }) {
 
   const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 
-  const isWiki = (type) => type && type.toUpperCase().includes('WIKI');
+  const isWiki = (type) => type && typeof type === 'string' && type.toUpperCase().includes('WIKI');
+  
+  const isChunkMedia = (c) => Boolean(c.isMedia || c.isImage || c.mediaType || c.type === 'IMAGE' || c.type === 'VIDEO' || c.type === 'AUDIO');
+  const isChunkWiki = (c) => isWiki(c.sourceType || citations?.sourceType || '');
 
   const counts = {
     all: filteredChunks.length,
-    docs: filteredChunks.filter(c => !isWiki(c.sourceType) && !c.isImage).length,
-    images: filteredChunks.filter(c => c.isImage).length,
-    wiki: filteredChunks.filter(c => isWiki(c.sourceType)).length,
+    docs: filteredChunks.filter(c => !isChunkWiki(c) && !isChunkMedia(c)).length,
+    media: filteredChunks.filter(c => isChunkMedia(c)).length,
+    wiki: filteredChunks.filter(c => isChunkWiki(c) && !isChunkMedia(c)).length,
   };
 
   const tabs = [
     { id: 'all', label: 'All', count: counts.all },
     { id: 'docs', label: 'Docs', count: counts.docs },
-    { id: 'images', label: 'Images', count: counts.images },
+    { id: 'media', label: 'Media', count: counts.media },
     { id: 'wiki', label: 'Wiki', count: counts.wiki },
   ];
 
   const displayedChunks = filteredChunks.filter(c => {
     if (activeTab === 'all') return true;
-    if (activeTab === 'docs') return !isWiki(c.sourceType) && !c.isImage;
-    if (activeTab === 'images') return c.isImage;
-    if (activeTab === 'wiki') return isWiki(c.sourceType);
+    if (activeTab === 'docs') return !isChunkWiki(c) && !isChunkMedia(c);
+    if (activeTab === 'media') return isChunkMedia(c);
+    if (activeTab === 'wiki') return isChunkWiki(c) && !isChunkMedia(c);
     return true;
   });
 
@@ -104,7 +107,7 @@ export default function CitationDrawer({ citations, onClose }) {
   const moreEvidence = displayedChunks.slice(2);
 
   const renderChunk = (chunk, idx) => {
-    const imgUrlToUse = chunk.thumbnailUrl || chunk.imageUrl;
+    const imgUrlToUse = chunk.thumbnailUrl || chunk.mediaUrl || chunk.imageUrl;
     const resolvedImageUrl = imgUrlToUse
       ? (imgUrlToUse.startsWith('http') ? imgUrlToUse : `${API_URL}${imgUrlToUse}`)
       : null;
@@ -120,7 +123,7 @@ export default function CitationDrawer({ citations, onClose }) {
     
     // Fallback logic for old payloads
     if (!textToRender && chunk.fullExcerpt) textToRender = chunk.fullExcerpt;
-    if (!textToRender && chunk.previousContext && chunk.isImage) textToRender = chunk.previousContext;
+    if (!textToRender && chunk.previousContext && chunk.isMedia) textToRender = chunk.previousContext;
     
     // Lightweight formal highlighting: wrap matched entities in markdown bold (**)
     if (chunk.matchedEntities && Array.isArray(chunk.matchedEntities)) {
@@ -137,36 +140,66 @@ export default function CitationDrawer({ citations, onClose }) {
     return (
       <div key={chunkKey} className="rounded-xl border border-black/10 dark:border-white/10 overflow-hidden shadow-sm mb-4 bg-white/70 dark:bg-gray-900/70 backdrop-blur-md transition-all hover:shadow-md">
         <div className="flex items-start gap-3 px-4 py-3 pb-2 border-b border-black/5 dark:border-white/5">
-          <div className="flex items-center justify-center w-8 h-8 rounded shrink-0 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-            </svg>
+          <div className={`flex items-center justify-center w-8 h-8 rounded shrink-0 ${isChunkWiki(chunk) ? 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400' : isChunkMedia(chunk) ? 'bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400' : 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'}`}>
+            {isChunkMedia(chunk) ? (
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14M14 8h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+            ) : isChunkWiki(chunk) ? (
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
+              </svg>
+            ) : (
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+              </svg>
+            )}
           </div>
           <div className="flex flex-col min-w-0 pt-0.5">
             <h3 className="text-[14px] font-semibold tracking-tight truncate text-gray-900 dark:text-gray-100">
               Evidence {idx + 1}
             </h3>
             <span className="text-[12px] font-medium truncate mt-0.5 text-gray-500 dark:text-gray-400">
-              {chunkSourceName} <span className="opacity-60">• {chunkSourceType || 'Documents'}</span>
+              {chunkSourceName} <span className="opacity-60">• {isChunkWiki(chunk) ? 'Wiki' : (isChunkMedia(chunk) ? 'Media' : (chunkSourceType || 'Documents'))}</span>
             </span>
           </div>
         </div>
 
         <div className="px-4 py-3">
-          {chunk.isImage && resolvedImageUrl && (
+          {chunk.isMedia && resolvedImageUrl && (
             <div className="mb-4">
               <div className="flex items-center gap-2 mb-2">
-                <span className="text-[16px]">🖼</span>
-                <span className="text-[13px] font-bold text-gray-300">Image</span>
+                <span className="text-[16px]">{(chunk.mediaType === 'VIDEO' || chunk.type === 'VIDEO') ? '🎥' : (chunk.mediaType === 'AUDIO' || chunk.type === 'AUDIO') ? '🎵' : '🖼'}</span>
+                <span className="text-[13px] font-bold text-gray-300 capitalize">{chunk.mediaType || chunk.type || 'Image'}</span>
               </div>
-              <img
-                src={resolvedImageUrl}
-                alt={chunkSourceName || 'Cited image'}
-                onClick={() => setActiveOverlayImage(chunk.imageUrl || resolvedImageUrl)}
-                className="w-full rounded-lg border object-contain max-h-[280px] bg-white cursor-pointer hover:opacity-90 transition-opacity"
-                style={{ borderColor: 'var(--color-border)' }}
-                onError={(e) => { e.currentTarget.style.display = 'none'; }}
-              />
+              {(chunk.mediaType === 'VIDEO' || chunk.type === 'VIDEO') ? (
+                (chunk.mediaUrl && chunk.mediaUrl.includes('youtube.com')) || chunk.thumbnailUrl ? (
+                  <div 
+                    className="relative w-full rounded-lg border max-h-[280px] bg-black overflow-hidden cursor-pointer group"
+                    onClick={() => window.open(chunk.mediaUrl, '_blank', 'noopener,noreferrer')}
+                  >
+                     <img src={chunk.thumbnailUrl || resolvedImageUrl} alt="Video Thumbnail" className="w-full h-full object-contain opacity-80 group-hover:opacity-100 transition-opacity" />
+                     <div className="absolute inset-0 flex items-center justify-center">
+                        <div className="bg-red-600 rounded-lg py-2 px-4 shadow-lg group-hover:scale-110 transition-transform">
+                           <svg className="w-8 h-8 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                        </div>
+                     </div>
+                  </div>
+                ) : (
+                  <video src={resolvedImageUrl} controls className="w-full rounded-lg border max-h-[280px] bg-black" />
+                )
+              ) : (chunk.mediaType === 'AUDIO' || chunk.type === 'AUDIO') ? (
+                 <audio src={resolvedImageUrl} controls className="w-full" />
+              ) : (
+                <img
+                  src={resolvedImageUrl}
+                  alt={chunkSourceName || 'Cited media'}
+                  onClick={() => setActiveOverlayImage(chunk.mediaUrl || chunk.imageUrl || resolvedImageUrl)}
+                  className="w-full rounded-lg border object-contain max-h-[280px] bg-white cursor-pointer hover:opacity-90 transition-opacity"
+                  style={{ borderColor: 'var(--color-border)' }}
+                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                />
+              )}
               {chunk.caption && (
                 <div className="mt-2 text-[13px] text-gray-400 italic">
                   {chunk.caption}
@@ -193,8 +226,8 @@ export default function CitationDrawer({ citations, onClose }) {
             </div>
           )}
 
-          {/* Render markdown only if it's different from the caption, or if it's not an image */}
-          {(!chunk.isImage || textToRender.trim() !== (chunk.caption || '').trim()) && (
+          {/* Render markdown only if it's different from the caption, or if it's not media */}
+          {(!chunk.isMedia || textToRender.trim() !== (chunk.caption || '').trim()) && (
             <div className="text-[13.5px] leading-relaxed font-serif text-gray-800 dark:text-gray-200 [&>p]:mb-2 [&>ul]:ml-4 [&>ul]:list-disc [&>ol]:ml-4 [&>ol]:list-decimal [&_strong]:text-blue-700 dark:[&_strong]:text-blue-400 [&_strong]:font-semibold">
               <ReactMarkdown>{isExpanded && chunk.excerpt ? chunk.excerpt : textToRender}</ReactMarkdown>
             </div>
@@ -232,9 +265,9 @@ export default function CitationDrawer({ citations, onClose }) {
         </div>
 
         <div className="px-4 py-3 bg-black/5 dark:bg-black/20 border-t border-black/5 dark:border-white/5">
-          {chunk.sourceUrl || chunk.url || chunk.imageUrl ? (
+          {chunk.sourceUrl || chunk.url || chunk.mediaUrl || chunk.imageUrl ? (
             <div className="flex gap-2">
-              {!isWiki(chunkSourceType) && !chunk.isImage && (
+              {!isChunkWiki(chunk) && !isChunkMedia(chunk) && (
                 <button
                   onClick={() => {
                     const url = chunk.sourceUrl || chunk.url;
@@ -258,13 +291,13 @@ export default function CitationDrawer({ citations, onClose }) {
               )}
 
               <a
-                href={chunk.sourceUrl || chunk.url || (chunk.imageUrl?.startsWith('http') ? chunk.imageUrl : `${API_URL}${chunk.imageUrl}`)}
+                href={chunk.sourceUrl || chunk.url || (chunk.mediaUrl?.startsWith('http') ? chunk.mediaUrl : (chunk.imageUrl?.startsWith('http') ? chunk.imageUrl : `${API_URL}${chunk.mediaUrl || chunk.imageUrl}`))}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex-1 flex items-center justify-center py-2 rounded-md text-[13px] font-semibold shadow-sm bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white transition-colors"
               >
                 <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
-                {isWiki(chunkSourceType) ? 'Open Source' : (chunk.isImage ? 'Open Image' : 'Open PDF')}
+                {isChunkWiki(chunk) ? 'Open Source' : (isChunkMedia(chunk) ? 'Open Media' : 'Open PDF')}
               </a>
             </div>
           ) : (
@@ -350,7 +383,9 @@ export default function CitationDrawer({ citations, onClose }) {
               onClick={() => setShowMore(!showMore)}
               className="w-full flex items-center justify-between px-5 py-3.5 rounded-xl border border-black/5 dark:border-white/5 bg-white/50 dark:bg-gray-800/50 hover:bg-white dark:hover:bg-gray-800 transition-all text-[13px] font-semibold text-gray-700 dark:text-gray-300 shadow-sm hover:shadow"
             >
-              More Evidence <span className="opacity-60 font-medium">({moreEvidence.length})</span>
+              <span className="flex items-center gap-1.5">
+                More Evidence <span className="opacity-60 font-medium">({moreEvidence.length})</span>
+              </span>
               <svg className={`w-4 h-4 transition-transform duration-300 ${showMore ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
               </svg>

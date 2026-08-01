@@ -172,22 +172,22 @@ public class RetrievalOrchestrator {
 
         log.info("ORCHESTRATOR: Starting PARALLEL SEMANTIC VISUAL PIPELINE");
         
-        String imageQuery = execPlan.getPlans().isEmpty() ? question : execPlan.getPlans().get(0).optimizedQuery();
+        String mediaQuery = execPlan.getPlans().isEmpty() ? question : execPlan.getPlans().get(0).optimizedQuery();
         int visualPoolSize = retrievalProperties.getVisualCandidatePoolSize();
         
-        Mono<List<RetrievalCandidate>> imageRetrievalMono = hybridRetrievalService.retrieve(
-                execPlan.getEntities(), imageQuery, sessionId, visualPoolSize, false, null, true, null)
-            .flatMap(res -> rerankService.rerank(imageQuery, res.candidates(), retrievalProperties.getMaxRerankCandidates(), sessionId))
+        Mono<List<RetrievalCandidate>> mediaRetrievalMono = hybridRetrievalService.retrieve(
+                execPlan.getEntities(), mediaQuery, sessionId, visualPoolSize, false, null, true, null)
+            .flatMap(res -> rerankService.rerank(mediaQuery, res.candidates(), retrievalProperties.getMaxRerankCandidates(), sessionId))
             .map(res -> res.candidates())
             .onErrorResume(e -> {
-                log.error("Image retrieval failed: {}", e.getMessage(), e);
+                log.error("Media retrieval failed: {}", e.getMessage(), e);
                 return Mono.just(new ArrayList<>());
             });
 
-        return Mono.zip(mergedTextResultMono, imageRetrievalMono, (textRes, imgCands) -> {
-            List<RetrievalCandidate> rankedImages = evidenceRanker.rank(textRes.getEvidence(), imgCands);
+        return Mono.zip(mergedTextResultMono, mediaRetrievalMono, (textRes, mediaCands) -> {
+            List<RetrievalCandidate> rankedMedia = evidenceRanker.rank(textRes.getEvidence(), mediaCands);
             
-            List<VisualEvidence> finalVisuals = rankedImages.stream().map(cand -> {
+            List<VisualEvidence> finalVisuals = rankedMedia.stream().map(cand -> {
                 java.util.Map<String, Object> metadata = cand.chunk().getMetadata();
                 String rawText = cand.chunk().getText();
                 String cleanCaption = rawText;
@@ -196,11 +196,11 @@ public class RetrievalOrchestrator {
                 
                 if (rawText != null) {
                     int prevIdx = rawText.indexOf("[Previous Context]:");
-                    int captionIdx = rawText.indexOf("Image Caption: ");
+                    int captionIdx = rawText.indexOf("Media Caption: ");
                     int nextIdx = rawText.indexOf("[Next Context]:");
 
                     if (captionIdx != -1) {
-                        int capStart = captionIdx + "Image Caption: ".length();
+                        int capStart = captionIdx + "Media Caption: ".length();
                         int capEnd = nextIdx != -1 ? nextIdx : rawText.length();
                         cleanCaption = rawText.substring(capStart, capEnd).trim();
                         
@@ -216,7 +216,7 @@ public class RetrievalOrchestrator {
                 return new VisualEvidence(
                     cand.chunk().getId(),
                     null,
-                    (String) metadata.get("imageUrl"),
+                    (String) metadata.get("mediaUrl"),
                     (String) metadata.get("thumbnailUrl"),
                     cleanCaption,
                     previousContext,
@@ -226,7 +226,8 @@ public class RetrievalOrchestrator {
                     (String) metadata.get("sectionPath"),
                     (Integer) metadata.get("page"),
                     (String) metadata.get("heading"),
-                    cand.explanation() != null ? cand.explanation().reasoning() : "Unknown Reason"
+                    cand.explanation() != null ? cand.explanation().reasoning() : "Unknown Reason",
+                    (String) metadata.get("type")
                 );
             }).collect(Collectors.toList());
 
@@ -458,9 +459,9 @@ public class RetrievalOrchestrator {
                     List<RetrievalCandidate> rejectedCandidates = new java.util.ArrayList<>();
 
                     for (RetrievalCandidate c : ranked) {
-                        Object isImageObj = c.chunk().getMetadata().get("isImage");
-                        boolean isImage = Boolean.TRUE.equals(isImageObj) || "true".equals(String.valueOf(isImageObj).toLowerCase());
-                        if (c.finalScore() >= threshold || isImage) {
+                        Object isMediaObj = c.chunk().getMetadata().get("isMedia");
+                        boolean isMedia = Boolean.TRUE.equals(isMediaObj) || "true".equals(String.valueOf(isMediaObj).toLowerCase());
+                        if (c.finalScore() >= threshold || isMedia) {
                             finalCandidates.add(c);
                         } else {
                             rejectedCandidates.add(c);
@@ -575,12 +576,12 @@ public class RetrievalOrchestrator {
                     expanded.add(cand);
                     continue;
                 }
-                boolean isImage = cand.chunk().getMetadata().containsKey("imageUrl");
+                boolean isMedia = cand.chunk().getMetadata().containsKey("mediaUrl");
                 
                 String prevText = "";
                 String nextText = "";
 
-                if (isImage) {
+                if (isMedia) {
                     com.accenture.intern.docmind.entity.DocumentChunk prevChunk = documentChunkRepository.findPreviousTextChunk(sourceName, idx);
                     com.accenture.intern.docmind.entity.DocumentChunk nextChunk = documentChunkRepository.findNextTextChunk(sourceName, idx);
                     

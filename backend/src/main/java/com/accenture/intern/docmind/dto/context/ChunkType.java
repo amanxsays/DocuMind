@@ -10,5 +10,7 @@ public enum ChunkType {
     BLOCKQUOTE,
     CODE_BLOCK,
     MATH_FORMULA,
-    GALLERY
+    GALLERY,
+    VIDEO,
+    AUDIO
 }

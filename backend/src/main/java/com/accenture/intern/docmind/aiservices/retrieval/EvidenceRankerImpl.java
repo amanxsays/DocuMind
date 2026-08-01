@@ -17,11 +17,11 @@ import java.util.stream.Collectors;
 @Service
 public class EvidenceRankerImpl implements EvidenceRanker {
 
-    // Maximum total images to pass to the cross-encoder
-    private static final int MAX_TOTAL_IMAGES = 15;
+    // Maximum total media to pass to the cross-encoder
+    private static final int MAX_TOTAL_MEDIA = 24;
     
-    // Maximum images to take per source document
-    private static final int MAX_PER_DOCUMENT = 3;
+    // Maximum media to take per source document
+    private static final int MAX_PER_DOCUMENT = 8;
 
     // Priority tiers — higher number = higher priority in sorting
     private static final int PRIORITY_UNRELATED = 0;     // ⭐   Everything else
@@ -36,7 +36,7 @@ public class EvidenceRankerImpl implements EvidenceRanker {
         "the", "and", "for", "with", "from", "that", "this", "are", "was", "were",
         "has", "have", "had", "not", "but", "all", "can", "her", "his", "its",
         "our", "their", "will", "been", "being", "does", "did", "into", "about",
-        "past", "conversation", "image", "pdf"
+        "past", "conversation", "media", "pdf"
     );
 
     @Override
@@ -75,7 +75,7 @@ public class EvidenceRankerImpl implements EvidenceRanker {
             return Double.compare(b.finalScore(), a.finalScore()); // Then by dense score
         });
 
-        // Step 3: Diversity filter — max K images per document
+        // Step 3: Diversity filter — max K media per document
         List<RetrievalCandidate> diverseList = new ArrayList<>();
         Map<String, Integer> docCounts = new java.util.HashMap<>();
         
@@ -111,7 +111,7 @@ public class EvidenceRankerImpl implements EvidenceRanker {
                 rejectedByDiversity++;
             }
             
-            if (diverseList.size() >= MAX_TOTAL_IMAGES) {
+            if (diverseList.size() >= MAX_TOTAL_MEDIA) {
                 break;
             }
         }
@@ -124,7 +124,7 @@ public class EvidenceRankerImpl implements EvidenceRanker {
         long unrelated = diverseList.size() - docMatches - topicMatches;
 
         log.info("EvidenceRanker Execution Summary:\n" +
-                 "Retrieved image candidates: {}\n" +
+                 "Retrieved media candidates: {}\n" +
                  "Winning text documents: {}\n" +
                  "Rejected by diversity (max {}/doc): {}\n" +
                  "Returned to Cross-Encoder: {} (⭐⭐⭐ doc_match={}, ⭐⭐ topic_match={}, ⭐ unrelated={})",
@@ -144,10 +144,10 @@ public class EvidenceRankerImpl implements EvidenceRanker {
     }
 
     /**
-     * Computes a graduated priority level for an image candidate:
+     * Computes a graduated priority level for a media candidate:
      * <ul>
-     *   <li>Level 2 (⭐⭐⭐): Image is from the exact same document that text retrieval selected</li>
-     *   <li>Level 1 (⭐⭐): Image's document name shares meaningful keywords with winning documents
+     *   <li>Level 2 (⭐⭐⭐): Media is from the exact same document that text retrieval selected</li>
+     *   <li>Level 1 (⭐⭐): Media's document name shares meaningful keywords with winning documents
      *       (handles cases like "lord shiva vol 2" matching text from "lord shiva")</li>
      *   <li>Level 0 (⭐): No relationship detected</li>
      * </ul>
@@ -161,13 +161,13 @@ public class EvidenceRankerImpl implements EvidenceRanker {
         }
         
         // Level 1: Topic keyword overlap
-        // Tokenize the image's document name and check for overlap with topic keywords
-        Set<String> imageKeywords = Arrays.stream(docName.split("[\\s:,\\-_()]+"))
+        // Tokenize the media's document name and check for overlap with topic keywords
+        Set<String> mediaKeywords = Arrays.stream(docName.split("[\\s:,\\-_()]+"))
             .filter(w -> w.length() >= MIN_KEYWORD_LENGTH)
             .filter(w -> !STOP_WORDS.contains(w))
             .collect(Collectors.toSet());
         
-        for (String keyword : imageKeywords) {
+        for (String keyword : mediaKeywords) {
             if (topicKeywords.contains(keyword)) {
                 return PRIORITY_TOPIC_MATCH;
             }

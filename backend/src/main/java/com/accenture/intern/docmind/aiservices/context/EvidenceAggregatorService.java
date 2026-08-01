@@ -19,9 +19,9 @@ public class EvidenceAggregatorService {
         List<VisualEvidence> updatedVisuals = new ArrayList<>();
         if (visualEvidence != null && !visualEvidence.isEmpty()) {
             aggregatedString.append("=== Visual Evidence ===\n");
-            int imgCounter = 1;
+            int mediaCounter = 1;
             for (VisualEvidence ve : visualEvidence) {
-                String stableId = String.format("IMG_%02d", imgCounter++);
+                String stableId = String.format("MEDIA_%02d", mediaCounter++);
                 String displayTitle = "Image from " + ve.sourceDocument();
                 java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\[Summary: (.*?)\\]").matcher(ve.caption() != null ? ve.caption() : "");
                 if (m.find()) {
@@ -50,12 +50,13 @@ public class EvidenceAggregatorService {
                         ve.sectionPath(),
                         ve.page(),
                         ve.heading(),
-                        ve.retrievalReason()
+                        ve.retrievalReason(),
+                        ve.type()
                 );
                 updatedVisuals.add(updated);
 
-                aggregatedString.append(String.format("Image %d (shown above)\nDisplay Title: %s\nDetails: %s\n\n",
-                        imgCounter - 1, displayTitle, ve.caption()));
+                aggregatedString.append(String.format("Media ID: %s (shown above)\nDisplay Title: %s\nDetails: %s\n\n",
+                        stableId, displayTitle, ve.caption()));
             }
         }
 

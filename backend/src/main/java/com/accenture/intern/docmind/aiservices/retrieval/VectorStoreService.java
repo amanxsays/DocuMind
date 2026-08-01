@@ -52,7 +52,7 @@ public class VectorStoreService {
      * DocMind, company-wide. similarityThreshold is left at 0.0 so the cross-encoder
      * reranker — not a raw cosine cutoff — decides what's actually relevant.
      */
-    public Mono<List<Document>> retrieve(String query, int topK, List<String> targetDocuments, boolean imageOnly, List<com.accenture.intern.docmind.aiservices.understanding.EntityResolution> entities, String imageType) {
+    public Mono<List<Document>> retrieve(String query, int topK, List<String> targetDocuments, boolean mediaOnly, List<com.accenture.intern.docmind.aiservices.understanding.EntityResolution> entities, String mediaType) {
         return Mono.fromCallable(() -> {
                     SearchRequest.Builder builder = SearchRequest.builder()
                             .query(query)
@@ -69,18 +69,8 @@ public class VectorStoreService {
                         filterStr += "(" + docs + ")";
                     }
 
-                    if (imageOnly) {
-                        String imgStr = "isImage == true";
-
-                        if (entities != null && !entities.isEmpty()) {
-                            List<String> entityOrs = new java.util.ArrayList<>();
-                            for (com.accenture.intern.docmind.aiservices.understanding.EntityResolution entity : entities) {
-                                String name = entity.canonicalEntity().replace("'", "\\'");
-                                entityOrs.add(String.format("(entities in ['%s'] || topics in ['%s'] || objects in ['%s'] || technologies in ['%s'] || relationships in ['%s'])", 
-                                    name, name, name, name, name));
-                            }
-                            imgStr += " && (" + String.join(" || ", entityOrs) + ")";
-                        }
+                    if (mediaOnly) {
+                        String imgStr = "isMedia == true";
                         
                         if (filterStr.isEmpty()) {
                             filterStr = imgStr;

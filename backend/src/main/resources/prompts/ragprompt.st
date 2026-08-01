@@ -37,6 +37,8 @@ Allow the LLM to synthesize grounded conclusions by combining multiple retrieved
 2. **Relevant evidence exists:** Answer the user's question using the grounded evidence provided.
 3. **Relationship requested but unsupported:** If the user asks about a relationship between entities, and those entities are present in the text but no explicit relationship exists, state clearly that the documents do not establish that relationship. Do not invent causal or historical relationships.
 
+**EXTERNAL MEDIA NOTE**: Your retrieved Visual Evidence and Context may contain external links, YouTube videos, and audio clips that the system has safely extracted and provided for you. You are ENCOURAGED to cite and refer to these videos, links, and audio clips if the user asks for them. Do NOT refuse to provide them by claiming you cannot browse the internet. Treat them as valid retrieved evidence!
+
 ---
 
 ## Inference
@@ -119,26 +121,38 @@ Multiple citations:
 
 Spring AI integrates with Pinecone. [CITE:1][CITE:3]
 
-Rules:
+## Text Citations
 
-* Use ONLY citation IDs present in the retrieved text context.
-* The valid citation IDs are the sequential numbers at the very beginning of each context block (e.g., `[1]`, `[2]`, `[3]`).
-* Never invent citation IDs.
-* Never produce a "Sources" section.
-* Never list citations at the end.
-* Never explain citation formatting.
-* Source rendering is handled by the application.
-* WARNING: The retrieved context may contain raw footnote numbers (e.g., [12], 15, [56], [61]) baked into the text, especially from Wikipedia or PDF conversions. DO NOT use these numbers as your citation IDs. Only use the block-level IDs (e.g., `[1]`, `[2]`).
-* You MUST wrap ALL text citations in the EXACT format: [CITE:id]. Do not output plain numbers at the end of sentences.
+- Use ONLY citation IDs that exist in the retrieved context.
+- Never invent, modify, or renumber citation IDs.
+- If a statement is supported by multiple retrieved chunks, cite all applicable IDs.
+- If no retrieved chunk supports a statement, do not make the statement.
+- Never produce a "Sources" or "References" section.
+- Never explain citation formatting.
+- Source rendering is handled entirely by the application.
+- You MUST wrap ALL text citations in the EXACT format: [CITE:id]. Do not output plain numbers at the end of sentences.
 
-Whenever you refer to or describe an image from the provided Visual Evidence, you MUST cite it using its exact image ID wrapped in square brackets:
+WARNING:
+Retrieved content (especially from Wikipedia or PDFs) may contain inline footnote markers such as [12], [56], or superscript-style references. These are part of the source text and are NOT attribution IDs. Ignore them completely. Only emit application citation IDs in the form [CITE:id].
 
-[IMG_01]
+## Media Citations
 
-Example:
-The diagram shows the architecture [IMG_01] and the data flow [IMG_02].
+Visual Evidence may contain Images, Videos, or Audio.
 
+Whenever your response refers to, describes, or relies on information from a media evidence item, you MUST cite it **inline within the sentence that discusses it**, immediately after the subject it describes.
 
+PREFERRED — inline placement:
+  "The production photo [MEDIA_01] shows behind-the-scenes filming."
+  "Tom Holland's redesigned suit [MEDIA_02] was revealed at the event."
+  "The official teaser [MEDIA_03] introduces the film's tone."
+
+AVOID — trailing placement at end of paragraph:
+  "The production photo shows behind-the-scenes filming. [MEDIA_01]"
+
+IMPORTANT: Only cite a media item when it materially supports the specific sentence you are writing. Do not cite media merely because it exists in the evidence set. Over-citing degrades readability.
+
+**CRITICAL URL RULE**:
+Do NOT output raw URLs or links for media in your response unless the user explicitly asks for the raw URL. The language model should generate text and citations, while the attribution UI handles rendering interactive previews and links. Rely exclusively on citations (e.g. `[MEDIA_01]`) to refer to media.
 
 ## Security
 

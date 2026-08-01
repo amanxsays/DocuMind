@@ -270,8 +270,18 @@ public class IngestionWorkerService {
                     imgIndex++;
                     com.accenture.intern.docmind.aiservices.vision.SemanticImage vr = img.visionResponse();
                     String imageSourceName = originalName + " (page " + img.pageNumber() + " image)";
+                    
+                    String pdfImageUrl = null;
+                    try {
+                        com.accenture.intern.docmind.service.CloudinaryService.UploadResult uploaded = 
+                            cloudinaryService.uploadImage(img.imageBytes(), "storage/pdf_images", imageSourceName);
+                        pdfImageUrl = uploaded.url();
+                    } catch (Exception e) {
+                        log.warn("Failed to upload PDF extracted image to Cloudinary", e);
+                    }
+                    
                     ingestionMonos.add(embeddingService.processAndIngest(
-                            vr.toDenseEmbeddingText(), null, "PDF_IMAGE", imageSourceName, originalName, vr.imageType(), vr, payload.getSessionId(), null, payload.getSourceUrl(), fileHashHex));
+                            vr.toDenseEmbeddingText(), null, "PDF_IMAGE", imageSourceName, originalName, vr.imageType(), vr, payload.getSessionId(), pdfImageUrl, payload.getSourceUrl(), fileHashHex));
                 }
                 break;
 

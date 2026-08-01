@@ -34,9 +34,10 @@ public class CitationService {
             Double score = cand.finalScore();
             if (score == 0.0) score = cand.semanticScore();
 
-            Object imageUrlObj = cand.chunk().getMetadata().get("imageUrl");
-            String imageUrl = imageUrlObj instanceof String s && !s.isBlank() ? s : null;
-            boolean isImage = imageUrl != null;
+            Object mediaUrlObj = cand.chunk().getMetadata().get("mediaUrl");
+            if (mediaUrlObj == null) mediaUrlObj = cand.chunk().getMetadata().get("imageUrl"); // fallback
+            String mediaUrl = mediaUrlObj instanceof String s && !s.isBlank() ? s : null;
+            boolean isMedia = mediaUrl != null;
 
             if (score != null) {
                 score = Math.round(score * 1000.0) / 1000.0;
@@ -51,8 +52,9 @@ public class CitationService {
             citation.put("excerpt", cand.chunk().getText());
             citation.put("score", score);
             citation.put("documentId", cand.chunk().getMetadata().getOrDefault("documentId", ""));
-            citation.put("isImage", isImage);
-            citation.put("imageUrl", imageUrl);
+            citation.put("isMedia", isMedia);
+            citation.put("mediaUrl", mediaUrl);
+            citation.put("imageUrl", mediaUrl);
 
             Object sourceUrlObj = cand.chunk().getMetadata().get("sourceUrl");
             String sourceUrl = sourceUrlObj instanceof String s && !s.isBlank() ? s : null;
@@ -82,6 +84,12 @@ public class CitationService {
             }
             if (cand.chunk().getMetadata().containsKey("caption")) {
                 citation.put("caption", cand.chunk().getMetadata().get("caption"));
+            }
+            if (cand.chunk().getMetadata().containsKey("thumbnailUrl")) {
+                citation.put("thumbnailUrl", cand.chunk().getMetadata().get("thumbnailUrl"));
+            }
+            if (cand.chunk().getMetadata().containsKey("type")) {
+                citation.put("type", cand.chunk().getMetadata().get("type"));
             }
             
             result.add(citation);

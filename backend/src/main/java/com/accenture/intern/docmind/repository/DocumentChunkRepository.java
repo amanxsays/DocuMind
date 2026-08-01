@@ -47,25 +47,25 @@ public interface DocumentChunkRepository extends JpaRepository<DocumentChunk, Lo
     List<DocumentChunk> keywordSearchInSources(@Param("query") String query, @Param("topK") int topK, @Param("targetDocuments") List<String> targetDocuments);
 
     /**
-     * Lexical / keyword search filtered specifically to chunks that are images.
+     * Lexical / keyword search filtered specifically to chunks that are media.
      */
     @Query(value = """
             SELECT * FROM document_chunks dc
-            WHERE dc.image_url IS NOT NULL 
-              AND (CAST(:imageType AS text) IS NULL OR dc.image_type = CAST(:imageType AS text))
+            WHERE dc.media_url IS NOT NULL 
+              AND (CAST(:mediaType AS text) IS NULL OR dc.media_type = CAST(:mediaType AS text))
               AND to_tsvector('english', dc.content) @@ plainto_tsquery('english', :query)
             ORDER BY ts_rank_cd(to_tsvector('english', dc.content), plainto_tsquery('english', :query)) DESC
             LIMIT :topK
             """, nativeQuery = true)
-    List<DocumentChunk> keywordSearchImages(@Param("query") String query, @Param("topK") int topK, @Param("imageType") String imageType);
+    List<DocumentChunk> keywordSearchMedia(@Param("query") String query, @Param("topK") int topK, @Param("mediaType") String mediaType);
 
     /**
-     * Lexical / keyword search filtered to images AND required to match at least one metadata tag.
+     * Lexical / keyword search filtered to media AND required to match at least one metadata tag.
      */
     @Query(value = """
             SELECT * FROM document_chunks dc
-            WHERE dc.image_url IS NOT NULL 
-              AND (CAST(:imageType AS text) IS NULL OR dc.image_type = CAST(:imageType AS text))
+            WHERE dc.media_url IS NOT NULL 
+              AND (CAST(:mediaType AS text) IS NULL OR dc.media_type = CAST(:mediaType AS text))
               AND (
                   dc.entities && CAST(ARRAY[ :tags ] AS text[]) OR 
                   dc.topics && CAST(ARRAY[ :tags ] AS text[]) OR 
@@ -77,7 +77,7 @@ public interface DocumentChunkRepository extends JpaRepository<DocumentChunk, Lo
             ORDER BY ts_rank_cd(to_tsvector('english', dc.content), plainto_tsquery('english', :query)) DESC
             LIMIT :topK
             """, nativeQuery = true)
-    List<DocumentChunk> keywordSearchImagesWithTags(@Param("query") String query, @Param("tags") List<String> tags, @Param("topK") int topK, @Param("imageType") String imageType);
+    List<DocumentChunk> keywordSearchMediaWithTags(@Param("query") String query, @Param("tags") List<String> tags, @Param("topK") int topK, @Param("mediaType") String mediaType);
 
     /**
      * Distinct source filenames across the whole company corpus. Used to detect
@@ -144,18 +144,18 @@ public interface DocumentChunkRepository extends JpaRepository<DocumentChunk, Lo
     List<DocumentChunk> findSectionMapsBySession(@Param("sessionId") Long sessionId);
 
     /**
-     * Fetch all image chunks for the given source names and optional section paths.
+     * Fetch all media chunks for the given source names and optional section paths.
      */
     @Query("SELECT dc FROM DocumentChunk dc WHERE dc.sourceName IN :sourceNames " +
            "AND (COALESCE(:sectionPaths, NULL) IS NULL OR dc.sectionPath IN :sectionPaths) " +
-           "AND dc.imageUrl IS NOT NULL")
-    List<DocumentChunk> findImages(
+           "AND dc.mediaUrl IS NOT NULL")
+    List<DocumentChunk> findMedia(
         @Param("sourceNames") List<String> sourceNames, 
         @Param("sectionPaths") List<String> sectionPaths);
 
-    @Query("SELECT dc FROM DocumentChunk dc WHERE dc.sourceName = :sourceName AND dc.imageUrl IS NULL AND dc.chunkIndex < :chunkIndex ORDER BY dc.chunkIndex DESC LIMIT 1")
+    @Query("SELECT dc FROM DocumentChunk dc WHERE dc.sourceName = :sourceName AND dc.mediaUrl IS NULL AND dc.chunkIndex < :chunkIndex ORDER BY dc.chunkIndex DESC LIMIT 1")
     DocumentChunk findPreviousTextChunk(@Param("sourceName") String sourceName, @Param("chunkIndex") int chunkIndex);
 
-    @Query("SELECT dc FROM DocumentChunk dc WHERE dc.sourceName = :sourceName AND dc.imageUrl IS NULL AND dc.chunkIndex > :chunkIndex ORDER BY dc.chunkIndex ASC LIMIT 1")
+    @Query("SELECT dc FROM DocumentChunk dc WHERE dc.sourceName = :sourceName AND dc.mediaUrl IS NULL AND dc.chunkIndex > :chunkIndex ORDER BY dc.chunkIndex ASC LIMIT 1")
     DocumentChunk findNextTextChunk(@Param("sourceName") String sourceName, @Param("chunkIndex") int chunkIndex);
 }

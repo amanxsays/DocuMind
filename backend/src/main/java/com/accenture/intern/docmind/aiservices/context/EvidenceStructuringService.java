@@ -24,9 +24,9 @@ public class EvidenceStructuringService {
         if (visualEvidence != null && !visualEvidence.isEmpty()) {
             structuredOutput.append("=====================\n");
             structuredOutput.append("Visual Evidence\n\n");
-            int imgCounter = 1;
+            int mediaCounter = 1;
             for (VisualEvidence ve : visualEvidence) {
-                String stableId = String.format("IMG_%02d", imgCounter++);
+                String stableId = String.format("MEDIA_%02d", mediaCounter++);
                 String displayTitle = "Image from " + ve.sourceDocument();
                 String captionText = ve.caption() != null ? ve.caption() : "";
                 Matcher m = Pattern.compile("(?s)\\[Summary: (.*?)\\]").matcher(captionText);
@@ -50,11 +50,11 @@ public class EvidenceStructuringService {
                 VisualEvidence updated = new VisualEvidence(
                         ve.semanticId(), stableId, ve.imageUrl(), ve.thumbnailUrl(),
                         displayTitle, ve.previousContext(), ve.nextContext(), ve.score(), ve.sourceDocument(),
-                        ve.sectionPath(), ve.page(), ve.heading(), ve.retrievalReason()
+                        ve.sectionPath(), ve.page(), ve.heading(), ve.retrievalReason(), ve.type()
                 );
                 updatedVisuals.add(updated);
 
-                structuredOutput.append(String.format("Image ID: %s\nDisplay Title: %s\nDetails: %s\n\n",
+                structuredOutput.append(String.format("Media ID: %s (shown above)\nDisplay Title: %s\nDetails: %s\n\n",
                         stableId, displayTitle, ve.caption()));
             }
         }
@@ -283,7 +283,10 @@ public class EvidenceStructuringService {
         sb.append(String.format("Source: %s\n", name));
         sb.append(String.format("%s\n", pageStr));
         sb.append(String.format("Score: %.2f\n\n", score));
-        sb.append(cand.chunk().getText()).append("\n\n");
+        
+        // Failsafe: strip Wikipedia citations from already-ingested text chunks
+        String cleanText = cand.chunk().getText().replaceAll("\\[(?i)([a-z]|\\d+|note \\d+|citation needed)\\]", "");
+        sb.append(cleanText.trim()).append("\n\n");
     }
 
     private Integer getAsInt(Map<String, Object> metadata, String key, Integer defaultValue) {

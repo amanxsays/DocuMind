@@ -13,7 +13,8 @@ public record VisualEvidence(
     String sectionPath,
     Integer page,
     String heading,
-    String retrievalReason
+    String retrievalReason,
+    String type
 ) {
     public String retrievalText() {
         StringBuilder sb = new StringBuilder();

@@ -102,24 +102,26 @@ public class DocumentChunk {
     @Column(name = "relationships", columnDefinition = "text[]")
     private String[] relationships;
 
-    @Column(name = "image_type", columnDefinition = "text")
-    private String imageType;
-
     @Column(name = "chunk_index")
     private Integer chunkIndex;
 
     @Column(name = "total_chunks")
     private Integer totalChunks;
 
-    /**
-     * Public URL of the source image when this chunk's content is a Gemini Vision
-     * description of an image — either a standalone IMAGE attachment, or an image
-     * (chart/graph/photo/diagram) extracted from inside a PDF page. Null for plain
-     * text chunks. Lets the frontend render the actual image next to a citation
-     * instead of just the text description.
-     */
-    @Column(name = "image_url", columnDefinition = "text")
-    private String imageUrl;
+    @Column(name = "media_type", columnDefinition = "text")
+    private String mediaType;
+
+    @Column(name = "origin", columnDefinition = "text")
+    private String origin;
+
+    @Column(name = "provider", columnDefinition = "text")
+    private String provider;
+
+    @Column(name = "media_url", columnDefinition = "text")
+    private String mediaUrl;
+
+    @Column(name = "thumbnail_url", columnDefinition = "text")
+    private String thumbnailUrl;
 
     /**
      * The URL pointing to the original source file (e.g., Cloudinary URL or Wikipedia URL).
