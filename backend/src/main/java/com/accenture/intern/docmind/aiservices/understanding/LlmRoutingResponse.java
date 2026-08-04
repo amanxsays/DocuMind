@@ -17,11 +17,6 @@ public record LlmRoutingResponse(
     @JsonProperty("is_bot_qa") Boolean isBotQa,
 
     /**
-     * Key entities / nouns extracted from the query for downstream source filtering.
-     */
-    List<EntityResolution> entities,
-
-    /**
      * The execution tier to route this query to:
      * DIRECT (one-shot), DECOMPOSE (static planning), or ADAPTIVE (iterative reasoning)
      */
@@ -58,7 +53,8 @@ public record LlmRoutingResponse(
         String purpose,
         @JsonProperty("optimized_query") String optimizedQuery,
         @JsonProperty("target_documents") List<String> targetDocuments,
-        @JsonProperty("is_structural_query") Boolean isStructuralQuery
+        @JsonProperty("is_structural_query") Boolean isStructuralQuery,
+        List<EntityResolution> entities
     ) {}
 }
 

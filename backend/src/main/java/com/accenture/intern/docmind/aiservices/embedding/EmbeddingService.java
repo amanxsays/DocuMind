@@ -43,17 +43,23 @@ public class EmbeddingService {
     private final DocumentChunkRepository documentChunkRepository;
     private final SuggestedQuestionsService suggestedQuestionsService;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    private final com.accenture.intern.docmind.aiservices.understanding.TextEntityExtractionService textEntityExtractionService;
+    private final com.accenture.intern.docmind.aiservices.knowledge.KnowledgeIndexService knowledgeIndexService;
 
     public EmbeddingService(VectorStoreService vectorStoreService,
             SessionCacheService sessionCacheService,
             DocumentChunkRepository documentChunkRepository,
             SuggestedQuestionsService suggestedQuestionsService,
-            com.fasterxml.jackson.databind.ObjectMapper objectMapper) {
+            com.fasterxml.jackson.databind.ObjectMapper objectMapper,
+            com.accenture.intern.docmind.aiservices.understanding.TextEntityExtractionService textEntityExtractionService,
+            com.accenture.intern.docmind.aiservices.knowledge.KnowledgeIndexService knowledgeIndexService) {
         this.vectorStoreService = vectorStoreService;
         this.sessionCacheService = sessionCacheService;
         this.documentChunkRepository = documentChunkRepository;
         this.suggestedQuestionsService = suggestedQuestionsService;
         this.objectMapper = objectMapper;
+        this.textEntityExtractionService = textEntityExtractionService;
+        this.knowledgeIndexService = knowledgeIndexService;
     }
 
     public Mono<Void> processAndIngest(String text, List<LayoutTextStripper.PdfTextElement> elements, String sourceType,
@@ -222,26 +228,42 @@ public class EmbeddingService {
             return new Document(UUID.randomUUID().toString(), content, metadata);
         }).toList();
 
-        List<EmbeddedDocument> embeddedDocs = documents.stream()
-                .map(doc -> new EmbeddedDocument(doc, new float[0]))
-                .toList();
+        // Deterministic entity extraction — zero LLM calls, instant, free
+        documents.forEach(doc -> {
+            boolean isMedia = Boolean.TRUE.equals(doc.getMetadata().get("isMedia"));
+            if (!isMedia) {
+                com.accenture.intern.docmind.aiservices.understanding.SemanticChunkMetadata metadata =
+                        textEntityExtractionService.extractEntities(doc.getText());
+                if (metadata.entities() != null && !metadata.entities().isEmpty()) doc.getMetadata().put("entities", metadata.entities());
+                if (metadata.topics() != null && !metadata.topics().isEmpty()) doc.getMetadata().put("topics", metadata.topics());
+                if (metadata.objects() != null && !metadata.objects().isEmpty()) doc.getMetadata().put("objects", metadata.objects());
+                if (metadata.technologies() != null && !metadata.technologies().isEmpty()) doc.getMetadata().put("technologies", metadata.technologies());
+            }
+        });
 
-        state.setEmbeddedDocuments(embeddedDocs);
-        state.setState(UploadState.INGESTING);
+        return Mono.just(documents)
+            .flatMap(updatedDocs -> {
+                List<EmbeddedDocument> embeddedDocs = updatedDocs.stream()
+                        .map(doc -> new EmbeddedDocument(doc, new float[0]))
+                        .toList();
 
-        Mono<Void> pineconeIngest = vectorStoreService.ingestDocuments(documents);
-        Mono<Void> postgresIngest = saveChunksForKeywordSearch(documents, sessionId, chunks.get(0).sourceType().name(),
-                originalFileName, originalFileName, null, null, contentHash);
+                state.setEmbeddedDocuments(embeddedDocs);
+                state.setState(UploadState.INGESTING);
 
-        return Mono.when(pineconeIngest, postgresIngest)
-                .doOnSuccess(v -> {
-                    log.info("SEMANTIC INGESTION SUCCESS");
-                    state.setState(UploadState.READY);
-                })
-                .doOnError(e -> {
-                    log.error("=== SEMANTIC INGESTION FAILED ===", e);
-                    state.setState(UploadState.FAILED);
-                });
+                Mono<Void> pineconeIngest = vectorStoreService.ingestDocuments(updatedDocs);
+                Mono<Void> postgresIngest = saveChunksForKeywordSearch(updatedDocs, sessionId, chunks.get(0).sourceType().name(),
+                        originalFileName, originalFileName, null, null, contentHash);
+
+                return Mono.when(pineconeIngest, postgresIngest);
+            })
+            .doOnSuccess(v -> {
+                log.info("SEMANTIC INGESTION SUCCESS");
+                state.setState(UploadState.READY);
+            })
+            .doOnError(e -> {
+                log.error("=== SEMANTIC INGESTION FAILED ===", e);
+                state.setState(UploadState.FAILED);
+            });
     }
 
     /**
@@ -375,36 +397,52 @@ public class EmbeddingService {
             return Mono.empty();
         }
 
-        List<EmbeddedDocument> embeddedDocs = documents.stream()
-                .map(doc -> new EmbeddedDocument(doc, new float[0]))
-                .toList();
+        // Deterministic entity extraction — zero LLM calls, instant, free
+        boolean isImageSource = semanticImage != null || "IMAGE".equalsIgnoreCase(sourceType) || "PDF_IMAGE".equalsIgnoreCase(sourceType);
+        if (!isImageSource) {
+            documents.forEach(doc -> {
+                com.accenture.intern.docmind.aiservices.understanding.SemanticChunkMetadata metadata =
+                        textEntityExtractionService.extractEntities(doc.getText());
+                if (metadata.entities() != null && !metadata.entities().isEmpty()) doc.getMetadata().put("entities", metadata.entities());
+                if (metadata.topics() != null && !metadata.topics().isEmpty()) doc.getMetadata().put("topics", metadata.topics());
+                if (metadata.objects() != null && !metadata.objects().isEmpty()) doc.getMetadata().put("objects", metadata.objects());
+                if (metadata.technologies() != null && !metadata.technologies().isEmpty()) doc.getMetadata().put("technologies", metadata.technologies());
+            });
+        }
 
-        state.setEmbeddedDocuments(embeddedDocs);
-        state.setState(UploadState.INGESTING);
+        return Mono.just(documents)
+            .flatMap(updatedDocs -> {
+                List<EmbeddedDocument> embeddedDocs = updatedDocs.stream()
+                        .map(doc -> new EmbeddedDocument(doc, new float[0]))
+                        .toList();
 
-        log.info("Calling VectorStoreService.ingestDocuments()");
-        log.info("Chunks to ingest = {}", documents.size());
+                state.setEmbeddedDocuments(embeddedDocs);
+                state.setState(UploadState.INGESTING);
 
-        Mono<Void> pineconeIngest = vectorStoreService.ingestDocuments(documents);
-        Mono<Void> postgresIngest = saveChunksForKeywordSearch(documents, sessionId, sourceType, originalFileName,
-                enrichedFileName, assetClassification, semanticImage, contentHash);
+                log.info("Calling VectorStoreService.ingestDocuments()");
+                log.info("Chunks to ingest = {}", updatedDocs.size());
 
-        return Mono.when(pineconeIngest, postgresIngest)
-                .doOnSubscribe(sub -> log.info("Pinecone + Postgres ingestion subscribed"))
-                .doOnSuccess(v -> {
-                    log.info("INGESTION SUCCESS");
-                    log.info("Ingested '{}' ({}) — {} chunks",
-                            originalFileName,
-                            sourceType,
-                            documents.size());
+                Mono<Void> pineconeIngest = vectorStoreService.ingestDocuments(updatedDocs);
+                Mono<Void> postgresIngest = saveChunksForKeywordSearch(updatedDocs, sessionId, sourceType, originalFileName,
+                        enrichedFileName, assetClassification, semanticImage, contentHash);
 
-                    state.setState(UploadState.READY);
-                })
-                .doOnError(e -> {
-                    log.error("=== INGESTION FAILED ===", e);
+                return Mono.when(pineconeIngest, postgresIngest);
+            })
+            .doOnSubscribe(sub -> log.info("Pinecone + Postgres ingestion subscribed"))
+            .doOnSuccess(v -> {
+                log.info("INGESTION SUCCESS");
+                log.info("Ingested '{}' ({}) — {} chunks",
+                        originalFileName,
+                        sourceType,
+                        documents.size());
 
-                    state.setState(UploadState.FAILED);
-                });
+                state.setState(UploadState.READY);
+            })
+            .doOnError(e -> {
+                log.error("=== INGESTION FAILED ===", e);
+
+                state.setState(UploadState.FAILED);
+            });
     }
 
     /**
@@ -463,6 +501,17 @@ public class EmbeddingService {
                         });
     }
 
+    @SuppressWarnings("unchecked")
+    private String[] getArrayMetadata(Document doc, String key) {
+        if (doc.getMetadata().containsKey(key)) {
+            Object obj = doc.getMetadata().get(key);
+            if (obj instanceof List) {
+                return ((List<String>) obj).toArray(new String[0]);
+            }
+        }
+        return null;
+    }
+
     /**
      * Mirrors each chunk into Postgres so HybridRetrievalService can run keyword
      * (BM25-style) search alongside the Pinecone dense search. This is the lexical
@@ -495,11 +544,11 @@ public class EmbeddingService {
                                 .originalFileName(originalFileName)
                                 .enrichedFileName(enrichedFileName)
                                 .assetClassification(assetClassification)
-                                .entities(semanticImage != null && semanticImage.entities() != null ? semanticImage.entities().toArray(new String[0]) : null)
-                                .topics(semanticImage != null && semanticImage.topics() != null ? semanticImage.topics().toArray(new String[0]) : null)
-                                .objects(semanticImage != null && semanticImage.objects() != null ? semanticImage.objects().toArray(new String[0]) : null)
-                                .technologies(semanticImage != null && semanticImage.technologies() != null ? semanticImage.technologies().toArray(new String[0]) : null)
-                                .relationships(semanticImage != null && semanticImage.relationships() != null ? semanticImage.relationships().toArray(new String[0]) : null)
+                                .entities(getArrayMetadata(doc, "entities"))
+                                .topics(getArrayMetadata(doc, "topics"))
+                                .objects(getArrayMetadata(doc, "objects"))
+                                .technologies(getArrayMetadata(doc, "technologies"))
+                                .relationships(getArrayMetadata(doc, "relationships"))
                                 .mediaType((String) doc.getMetadata().get("mediaType"))
                                 .origin((String) doc.getMetadata().get("origin"))
                                 .provider((String) doc.getMetadata().get("provider"))
@@ -521,6 +570,14 @@ public class EmbeddingService {
                     })
                     .toList();
             documentChunkRepository.saveAll(rows);
+            // Fire-and-forget: build Knowledge Index from newly saved chunks.
+            // Scheduled on a NEW boundedElastic thread so it does NOT block
+            // the current Reactor pipeline (and thus does not delay the LLM response).
+            // saveAll() has already completed above, so rows have real IDs and are committed.
+            final List<com.accenture.intern.docmind.entity.DocumentChunk> savedRows = rows;
+            reactor.core.scheduler.Schedulers.boundedElastic().schedule(() ->
+                knowledgeIndexService.indexDocument(savedRows, sessionId, null, originalFileName)
+            );
         })
                 .subscribeOn(Schedulers.boundedElastic())
                 .then();

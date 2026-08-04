@@ -184,6 +184,18 @@ export function chatReducer(state, action) {
       }
       return state;
 
+    case 'SET_CONCEPTS':
+      if (state.streamingMessage && state.streamingMessage.id === action.payload.messageId) {
+        return {
+          ...state,
+          streamingMessage: {
+            ...state.streamingMessage,
+            concepts: action.payload.concepts
+          }
+        };
+      }
+      return state;
+
     case 'SET_EVIDENCE_ATTRIBUTION':
       return {
         ...state,

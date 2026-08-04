@@ -39,6 +39,15 @@ export function handleEvidenceAttribution(messageId, attributionJson) {
   ];
 }
 
+export function handleConcepts(messageId, conceptsJson) {
+  return [
+    {
+      type: 'SET_CONCEPTS',
+      payload: { messageId, concepts: conceptsJson }
+    }
+  ];
+}
+
 export function handleProgress(messageId, progressData) {
   return [
     {

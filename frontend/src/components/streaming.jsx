@@ -49,7 +49,7 @@ function preRenderMath(text) {
 }
 
 
-export default function Streaming({ text, isStreaming, citations = [], visuals = [], onCitationClick, isProcessingUpload, ingestionStatus, pendingFiles }) {
+export default function Streaming({ text, isStreaming, citations = [], visuals = [], concepts = [], onCitationClick, onConceptClick, isProcessingUpload, ingestionStatus, pendingFiles }) {
 
   useEffect(() => {
     if (visuals && visuals.length > 0) {
@@ -84,10 +84,21 @@ export default function Streaming({ text, isStreaming, citations = [], visuals =
 
   const processedText = useMemo(() => {
     if (!throttledText) return '';
+
+    let conceptRegex = null;
+    if (concepts && concepts.length > 0) {
+      const sortedConcepts = [...concepts].sort((a, b) => b.length - a.length);
+      const escapeRegExp = (string) => string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const pattern = sortedConcepts.map(escapeRegExp).join('|');
+      conceptRegex = new RegExp(`\\b(${pattern})\\b`, 'gi');
+    }
+
+    const seenConcepts = new Set();
+
     const parts = throttledText.split(/(```[\s\S]*?```)/g);
     return parts.map((part, index) => {
       if (index % 2 === 0) {
-        let replaced = part.replace(/\[((?:(?:CITE:\s*)?\d+|MEDIA_\d+)(?:\s*,\s*(?:(?:CITE:\s*)?\d+|MEDIA_\d+))*)\]/gi, (match, p1) => {
+        let replaced = part.replace(/\[((?:(?:CITE:\s*)?(?:\d+|MEDIA_\d+))(?:\s*,\s*(?:(?:CITE:\s*)?(?:\d+|MEDIA_\d+)))*)\]/gi, (match, p1) => {
           console.log('[DEBUG-REPLACE] RAW MATCH:', match, p1);
           const ids = p1.split(',').map(s => s.replace(/CITE:\s*/gi, '').trim()).filter(Boolean);
           if (ids.length === 0) return match;
@@ -116,6 +127,24 @@ export default function Streaming({ text, isStreaming, citations = [], visuals =
         // or [MEDIA_01]. Anything else ([a], [NASA], [API], [note 1]...) is NOT matched and
         // passes through as ordinary text. No blacklist stripping needed.
 
+        if (conceptRegex) {
+          // Avoid replacing inside existing markdown links by splitting text first, or simple replace
+          // A robust way without full parsing is just to replace text, assuming no overlapping concepts
+          // Since we might have already created markdown links for citations/media, we shouldn't break them.
+          // The citations are like [1](#cite-1). We should only replace outside of markdown links.
+          // For simplicity, we can do a global replace, but use a function to skip if it's inside a URL.
+          // Actually, since concepts are plain text entities like "Spring Boot", it's rare they collide 
+          // with citation URLs. We'll do a simple replace first.
+          replaced = replaced.replace(conceptRegex, (match) => {
+            const normalized = match.toLowerCase();
+            if (seenConcepts.has(normalized)) {
+              return match; // Already highlighted once in this message
+            }
+            seenConcepts.add(normalized);
+            return `[${match}](#concept-${encodeURIComponent(match)})`;
+          });
+        }
+
         // Pre-render math to HTML before markdown parsing
         replaced = preRenderMath(replaced);
         
@@ -128,6 +157,17 @@ export default function Streaming({ text, isStreaming, citations = [], visuals =
   const components = useMemo(() => ({
     a: ({ node, ...props }) => {
       if (!props.href) return <a {...props} />;
+      if (props.href && props.href.startsWith('#concept-')) {
+        const conceptId = decodeURIComponent(props.href.replace('#concept-', ''));
+        return (
+          <span
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (onConceptClick) onConceptClick(conceptId); }}
+            className="text-purple-600 dark:text-purple-400 font-semibold cursor-pointer border-b border-dashed border-purple-400 hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors"
+          >
+            {props.children}
+          </span>
+        );
+      }
       console.error('[DEBUG-HREF] All hrefs:', props.href);
       if (props.href && props.href.startsWith('#cite-')) {
         console.error('[DEBUG] #cite- href:', props.href);

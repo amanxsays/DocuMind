@@ -114,9 +114,13 @@ export default function MediaCitation({ media, onImageClick }) {
             left: popoverPos.left,
           }}
         >
-          {mediaType !== 'AUDIO' && mediaType !== 'UNKNOWN' && (
+          {mediaType !== 'UNKNOWN' && (
             <div className="w-full h-32 bg-gray-100 dark:bg-gray-900 rounded-[4px] mb-2 overflow-hidden relative flex items-center justify-center">
-              {(media.thumbnailUrl || rawUrl) ? (
+              {mediaType === 'AUDIO' ? (
+                <div className="w-full h-full bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center">
+                  <svg className="w-10 h-10 text-blue-500 dark:text-blue-400 opacity-80" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                </div>
+              ) : (media.thumbnailUrl || rawUrl) ? (
                 <img 
                   src={media.thumbnailUrl || rawUrl} 
                   alt="preview" 
@@ -133,7 +137,7 @@ export default function MediaCitation({ media, onImageClick }) {
             </div>
           )}
           <div className="font-medium text-gray-900 dark:text-gray-100 line-clamp-2 leading-snug">
-            {media.caption || 'No description available'}
+            {(media.caption || 'No description available').replace(/^Image\b/i, mediaType === 'AUDIO' ? 'Audio' : mediaType === 'VIDEO' ? 'Video' : 'Image').replace(/\bimage\b/i, mediaType === 'AUDIO' ? 'audio' : mediaType === 'VIDEO' ? 'video' : 'image')}
           </div>
           {media.sourceDocument && (
             <div className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 truncate">

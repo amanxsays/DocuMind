@@ -188,7 +188,7 @@ export default function CitationDrawer({ citations, onClose }) {
                 ) : (
                   <video src={resolvedImageUrl} controls className="w-full rounded-lg border max-h-[280px] bg-black" />
                 )
-              ) : (chunk.mediaType === 'AUDIO' || chunk.type === 'AUDIO') ? (
+              ) : isAudio ? (
                  <audio src={resolvedImageUrl} controls className="w-full" />
               ) : (
                 <img
@@ -202,7 +202,7 @@ export default function CitationDrawer({ citations, onClose }) {
               )}
               {chunk.caption && (
                 <div className="mt-2 text-[13px] text-gray-400 italic">
-                  {chunk.caption}
+                  {chunk.caption.replace(/^Image\b/i, isAudio ? 'Audio' : isVideo ? 'Video' : 'Image').replace(/\bimage\b/i, isAudio ? 'audio' : isVideo ? 'video' : 'image')}
                 </div>
               )}
             </div>

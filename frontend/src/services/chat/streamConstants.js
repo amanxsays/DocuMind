@@ -10,4 +10,5 @@ export const STREAM_EVENTS = {
   DONE: 'done',
   RETRY: 'retry',
   EVIDENCE_ATTRIBUTION: 'evidence_attribution',
+  CONCEPTS: 'concepts',
 };

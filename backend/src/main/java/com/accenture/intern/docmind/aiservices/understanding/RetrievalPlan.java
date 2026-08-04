@@ -13,19 +13,20 @@ public record RetrievalPlan(
         List<String> targetDocuments,
         RetrievalExecutionMode executionMode,
         Scope scope,
-        boolean isStructuralQuery
+        boolean isStructuralQuery,
+        List<EntityResolution> entities
 ) {
     /** Convenience constructor */
-    public RetrievalPlan(String purpose, String optimizedQuery, List<String> targetDocuments, RetrievalExecutionMode executionMode, Scope scope, boolean isStructuralQuery) {
-        this(UUID.randomUUID().toString(), purpose, optimizedQuery, targetDocuments, executionMode, scope, isStructuralQuery);
+    public RetrievalPlan(String purpose, String optimizedQuery, List<String> targetDocuments, RetrievalExecutionMode executionMode, Scope scope, boolean isStructuralQuery, List<EntityResolution> entities) {
+        this(UUID.randomUUID().toString(), purpose, optimizedQuery, targetDocuments, executionMode, scope, isStructuralQuery, entities != null ? entities : List.of());
     }
     
     /** Backward compatibility constructor for existing tests/usage */
     public RetrievalPlan(String purpose, String optimizedQuery, List<String> targetDocuments, RetrievalExecutionMode executionMode, Scope scope) {
-        this(UUID.randomUUID().toString(), purpose, optimizedQuery, targetDocuments, executionMode, scope, false);
+        this(UUID.randomUUID().toString(), purpose, optimizedQuery, targetDocuments, executionMode, scope, false, List.of());
     }
 
     public RetrievalPlan withGlobalScope() {
-        return new RetrievalPlan(this.id, this.purpose, this.optimizedQuery, List.of(), this.executionMode, Scope.CORPUS, this.isStructuralQuery);
+        return new RetrievalPlan(this.id, this.purpose, this.optimizedQuery, List.of(), this.executionMode, Scope.CORPUS, this.isStructuralQuery, this.entities);
     }
 }

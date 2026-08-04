@@ -1,9 +1,9 @@
 import React, { memo, useState } from 'react';
 import ThinkingProcess from './ThinkingProcess.jsx';
 import EvidenceDeck from './EvidenceDeck.jsx';
-import Streaming from './Streaming.jsx';
+import Streaming from './streaming.jsx';
 
-const ChatMessage = memo(function ChatMessage({ msg, isStreaming, setActiveCitation, showSuggestBulb, onSuggestQuestions, isGeneratingQuestions, isProcessingUpload, ingestionStatus, pendingFiles }) {
+const ChatMessage = memo(function ChatMessage({ msg, isStreaming, setActiveCitation, onConceptClick, showSuggestBulb, onSuggestQuestions, isGeneratingQuestions, isProcessingUpload, ingestionStatus, pendingFiles }) {
   const [activeOverlayImage, setActiveOverlayImage] = useState(null);
   const isBot = msg.role === 'ASSISTANT';
 
@@ -205,8 +205,10 @@ const ChatMessage = memo(function ChatMessage({ msg, isStreaming, setActiveCitat
                   text={msg.text}
                   isStreaming={isStreaming}
                   citations={msg.citations}
-                  visuals={allVisuals}
+                  visuals={msg.visuals || []}
+                  concepts={msg.concepts}
                   onCitationClick={handleCitationClick}
+                  onConceptClick={onConceptClick}
                   isProcessingUpload={isProcessingUpload && !(msg.progressEvents && msg.progressEvents.length > 0)}
                   ingestionStatus={msg.progressEvents && msg.progressEvents.length > 0 ? null : ingestionStatus}
                   pendingFiles={msg.progressEvents && msg.progressEvents.length > 0 ? null : pendingFiles}

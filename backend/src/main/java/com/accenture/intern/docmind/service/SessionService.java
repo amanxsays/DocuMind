@@ -336,6 +336,14 @@ public class SessionService {
                     // Ignore parsing error and leave as null
                 }
             }
+            Object concepts = null;
+            if (m.getConceptsJson() != null && !m.getConceptsJson().isEmpty()) {
+                try {
+                    concepts = mapper.readValue(m.getConceptsJson(), Object.class);
+                } catch (Exception e) {
+                    // Ignore parsing error
+                }
+            }
             Object evidenceGraph = null;
             if (m.getEvidenceGraphJson() != null && !m.getEvidenceGraphJson().isEmpty()) {
                 try {
@@ -353,6 +361,7 @@ public class SessionService {
                     .createdAt(m.getCreatedAt())
                     .citations(citations)
                     .visuals(visuals)
+                    .concepts(concepts)
                     .evidenceGraph(evidenceGraph)
                     .build());
         }

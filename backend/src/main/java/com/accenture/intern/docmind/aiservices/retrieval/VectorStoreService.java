@@ -24,7 +24,10 @@ import java.util.stream.Collectors;
 @Service
 public class VectorStoreService {
 
-    private static final int BATCH_SIZE = 96;
+    @org.springframework.beans.factory.annotation.Value("${docmind.pinecone.maxConcurrentUpserts:2}")
+    private int maxConcurrentUpserts;
+
+    private static final int BATCH_SIZE = 100;
     private final VectorStore vectorStore;
 
     public VectorStoreService(VectorStore vectorStore) {
@@ -38,11 +41,10 @@ public class VectorStoreService {
 
         return Flux.fromIterable(documents)
                 .buffer(BATCH_SIZE)
-                .delayElements(Duration.ofSeconds(4))
-                .concatMap(batch -> Mono.fromCallable(() -> {
+                .flatMap(batch -> Mono.fromCallable(() -> {
                     vectorStore.add(batch);
                     return batch.size();
-                }).subscribeOn(Schedulers.boundedElastic()))
+                }).subscribeOn(Schedulers.boundedElastic()), maxConcurrentUpserts)
                 .doOnNext(size -> log.debug("Flushed batch of {} documents", size))
                 .then();
     }

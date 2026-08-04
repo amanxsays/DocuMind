@@ -21,6 +21,7 @@ import AccentureLoader from '../components/AccentureLoader.jsx';
 import ImageDeck from '../components/ImageDeck.jsx';
 import { Virtuoso } from 'react-virtuoso';
 import ChatMessage from '../components/ChatMessage.jsx';
+import ConceptExplorerDrawer from '../components/ConceptExplorerDrawer.jsx';
 
 
 const SendIcon = () => (
@@ -183,6 +184,7 @@ export default function Chat() {
     updatePendingFilesForSession(currentSessionKey, updater);
   }, [currentSessionKey, updatePendingFilesForSession]);
   const [activeCitation, setActiveCitation] = useState(null);
+  const [activeConcept, setActiveConcept] = useState(null);
   const [showWikiInput, setShowWikiInput] = useState(false);
   const [wikiUrl, setWikiUrl] = useState('');
   const [wikiSearchResults, setWikiSearchResults] = useState([]);
@@ -1168,18 +1170,22 @@ export default function Chat() {
               messagesLoading: state.messagesLoading
             }}
             itemContent={(index, msg) => {
-              const visibleMsgs = state.messages.filter(m => !isUploadAnchorMessage(m));
-              const isLastMessage = msg === visibleMsgs[visibleMsgs.length - 1];
-              const isWaitingForBackend = !state.isStreaming && visibleMsgs.length > 0 && visibleMsgs[visibleMsgs.length - 1].role === 'USER';
-              const showSuggestBulb = isLastMessage && msg.role === 'ASSISTANT' && !state.isStreaming && !isWaitingForBackend;
+              const msgIsStreaming = msg.id === state.streamingMessage?.id;
+              const msgData = msgIsStreaming ? state.streamingMessage : msg;
+              const isBot = msgData.role === 'ASSISTANT';
 
               return (
-                <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6">
+                <div key={msg.id} className="max-w-4xl mx-auto px-4 sm:px-6 py-6">
                   <ChatMessage
-                    msg={msg}
-                    isStreaming={false}
+                    msg={msgData}
+                    isStreaming={msgIsStreaming}
                     setActiveCitation={setActiveCitation}
-                    showSuggestBulb={showSuggestBulb && !isWaitingForBackend}
+                    onConceptClick={setActiveConcept}
+                    showSuggestBulb={(() => {
+                        const filteredMsgs = state.messages.filter(m => !isUploadAnchorMessage(m));
+                        const lastMsg = filteredMsgs[filteredMsgs.length - 1];
+                        return !msgIsStreaming && lastMsg && lastMsg.id === msgData.id && isBot && msgData.text && !msgData.suggestedQuestions;
+                      })()}
                     onSuggestQuestions={async () => {
                       try {
                         dispatch({ type: 'SET_SUGGESTED_QUESTIONS', sessionId: state.sessionId, payload: { questions: [] } });
@@ -1439,7 +1445,19 @@ export default function Chat() {
         </div>
       </div>
 
-      <CitationDrawer citations={activeCitation} onClose={() => setActiveCitation(null)} />
+      <CitationDrawer 
+        isOpen={activeCitation !== null} 
+        onClose={() => setActiveCitation(null)} 
+        citations={activeCitation} 
+        allCitations={state.streamingMessage?.citations || (state.messages.length > 0 && state.messages[state.messages.length - 1]?.citations)}
+      />
+
+      <ConceptExplorerDrawer 
+        isOpen={activeConcept !== null}
+        onClose={() => setActiveConcept(null)}
+        conceptId={activeConcept}
+        sessionId={state.sessionId}
+      />
 
       <Modal
         isOpen={showEmailModal}

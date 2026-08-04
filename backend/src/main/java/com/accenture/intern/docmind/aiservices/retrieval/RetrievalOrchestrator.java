@@ -79,10 +79,10 @@ public class RetrievalOrchestrator {
         for (RetrievalPlan plan : execPlan.getPlans()) {
             log.info("ORCHESTRATOR: Executing Plan: Purpose='{}', Mode={}, Scope={}, Query='{}'", 
                      plan.purpose(), plan.executionMode(), plan.scope(), plan.optimizedQuery());
-            Mono<PlanRetrievalResult> planRetrievalMono = orchestratePlan(question, sessionId, plan, execPlan.getEntities(), progressSink);
+            Mono<PlanRetrievalResult> planRetrievalMono = orchestratePlan(question, sessionId, plan, plan.entities(), progressSink);
 
             Mono<RetrievalResult> planRetrieval = planRetrievalMono
-                .flatMap(primary -> fallbackQualityCheck(primary, plan, question, sessionId, execPlan.getEntities(), progressSink))
+                .flatMap(primary -> fallbackQualityCheck(primary, plan, question, sessionId, plan.entities(), progressSink))
                 .map(result -> {
                     List<RetrievalCandidate> attached = attachMetadata(result.getEvidence(), plan);
                     return new RetrievalResult(attached, List.of(), result.getRequestedScope(), result.getActualScope(), result.isExpandedScope(), result.getReason(), result.getTelemetry());
@@ -430,7 +430,32 @@ public class RetrievalOrchestrator {
                     if (isOrderPreserved) {
                         return Mono.just(new com.accenture.intern.docmind.dto.chat.RerankResult(candidates, candidates.size(), 0)); 
                     }
-                    return rerankService.rerank(retrievalQuery, candidates, 15, sessionId);
+                    
+                    // 1. Fast Filtering using base RRF scores
+                    List<RetrievalCandidate> preRanked = multiSignalRanker.rank(candidates, plan, entities, sessionId);
+                    
+                    // 2. Adaptive Candidate Selection before Cross-Encoder
+                    List<RetrievalCandidate> adaptiveCandidates = new java.util.ArrayList<>();
+                    if (!preRanked.isEmpty()) {
+                        double bestScore = preRanked.get(0).finalScore();
+                        double threshold = Math.max(0.005, bestScore * 0.75); // Adaptive threshold
+                        for (RetrievalCandidate c : preRanked) {
+                            Object isMediaObj = c.chunk().getMetadata().get("isMedia");
+                            boolean isMedia = Boolean.TRUE.equals(isMediaObj) || "true".equals(String.valueOf(isMediaObj).toLowerCase());
+                            if (c.finalScore() >= threshold || isMedia) {
+                                adaptiveCandidates.add(c);
+                            }
+                            if (adaptiveCandidates.size() >= 30) {
+                                break;
+                            }
+                        }
+                    }
+                    if (adaptiveCandidates.isEmpty() && !preRanked.isEmpty()) {
+                        adaptiveCandidates.add(preRanked.get(0));
+                    }
+                    
+                    // 3. Run Cross-Encoder on the adaptive subset (capped at 30).
+                    return rerankService.rerank(retrievalQuery, adaptiveCandidates, 30, sessionId);
                 })
                 .doOnNext(rerankResult -> emitRanking(progressSink))
                 .map(rerankResult -> {
@@ -451,10 +476,15 @@ public class RetrievalOrchestrator {
                     if (isOrderPreserved) {
                         return reranked;
                     }
+                    
+                    // 4. Final rank with updated semantic scores
                     List<RetrievalCandidate> ranked = multiSignalRanker.rank(reranked, plan, entities, sessionId);
 
-                    // Apply thresholding and fallback floor
+                    // 5. Final Adaptive Thresholding
                     double threshold = 0.005;
+                    if (!ranked.isEmpty()) {
+                        threshold = Math.max(0.005, ranked.get(0).finalScore() * 0.75);
+                    }
                     List<RetrievalCandidate> finalCandidates = new java.util.ArrayList<>();
                     List<RetrievalCandidate> rejectedCandidates = new java.util.ArrayList<>();
 
@@ -465,6 +495,9 @@ public class RetrievalOrchestrator {
                             finalCandidates.add(c);
                         } else {
                             rejectedCandidates.add(c);
+                        }
+                        if (finalCandidates.size() >= 20) {
+                            break; // Cap final output at 20 diverse, highly competitive chunks
                         }
                     }
 

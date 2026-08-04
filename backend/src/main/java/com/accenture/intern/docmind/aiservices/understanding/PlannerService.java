@@ -53,41 +53,43 @@ public class PlannerService {
                     .just(new DirectExecutionPlan(
                             "FAST_PASS",
                             new RetrievalPlan(fastIntent.name(), cleanQuery, Collections.emptyList(),
-                                    RetrievalExecutionMode.WHOLE_DOCUMENT, Scope.NONE, false),
+                                    RetrievalExecutionMode.WHOLE_DOCUMENT, Scope.NONE, false, Collections.emptyList()),
                             Collections.emptyList(), false, null, "FAST_PASS", "FAST_PASS"));
         }
         return runUnifiedLlmRouter(cleanQuery, query, history, sessionContext, progressSink)
                 .flatMap(response -> {
                     String tier = response.executionTier() != null ? response.executionTier().toUpperCase() : "DIRECT";
 
+                    List<EntityResolution> allEntities = response.plans() != null ? 
+                        response.plans().stream()
+                            .flatMap(p -> p.entities() != null ? p.entities().stream() : java.util.stream.Stream.empty())
+                            .toList() 
+                        : Collections.emptyList();
+
                     if ("ADAPTIVE".equals(tier)) {
                         log.info("ROUTER: Adaptive execution triggered for query: {}", query);
-                        List<String> expectedEntities = response.entities() != null ? response.entities().stream().map(
-                                com.accenture.intern.docmind.aiservices.understanding.EntityResolution::canonicalEntity)
-                                .toList() : Collections.emptyList();
+                        List<String> expectedEntities = allEntities.stream().map(EntityResolution::canonicalEntity).toList();
 
                         RetrievalPlan initialPlan = null;
                         if (response.plans() != null && !response.plans().isEmpty()) {
-                            initialPlan = buildRetrievalPlan(response.plans().get(0), response, cleanQuery,
-                                    sessionContext, response.entities());
+                            initialPlan = buildRetrievalPlan(response.plans().get(0), response, cleanQuery, sessionContext);
                         }
                         return Mono.just(new AdaptiveExecutionPlan(response.strategy(),
                                 "Adaptive retrieval for: " + query, expectedEntities,
-                                1, 2, initialPlan, response.entities(), Boolean.TRUE.equals(response.visualSearch()),
+                                1, 2, initialPlan, allEntities, Boolean.TRUE.equals(response.visualSearch()),
                                 response.imageType(), "ADAPTIVE_EXECUTION", response.reason()));
                     }
 
                     List<RetrievalPlan> retrievalPlans = new java.util.ArrayList<>();
                     if (response.plans() != null) {
                         for (LlmRoutingResponse.Plan planDto : response.plans()) {
-                            retrievalPlans.add(buildRetrievalPlan(planDto, response, cleanQuery, sessionContext,
-                                    response.entities()));
+                            retrievalPlans.add(buildRetrievalPlan(planDto, response, cleanQuery, sessionContext));
                         }
                     }
 
                     if (retrievalPlans.isEmpty()) {
                         retrievalPlans.add(new RetrievalPlan("Fallback Plan", query, Collections.emptyList(),
-                                RetrievalExecutionMode.RANKED_RETRIEVAL, Scope.CORPUS, false));
+                                RetrievalExecutionMode.RANKED_RETRIEVAL, Scope.CORPUS, false, Collections.emptyList()));
                     }
 
                     java.util.Set<String> allResolvedTargets = new java.util.HashSet<>();
@@ -116,26 +118,27 @@ public class PlannerService {
                                 mergeOp = MergeOperation.NONE;
                             }
                         }
-                        return Mono.just(new StaticExecutionPlan(strategy, retrievalPlans, mergeOp, response.entities(),
+                        return Mono.just(new StaticExecutionPlan(strategy, retrievalPlans, mergeOp, allEntities,
                                 Boolean.TRUE.equals(response.visualSearch()), response.imageType(), "STATIC_EXECUTION",
                                 response.reason()));
                     }
 
                     log.info("ROUTER: DIRECT execution triggered for query: {}", query);
-                    return Mono.just(new DirectExecutionPlan(strategy, retrievalPlans.get(0), response.entities(),
+                    return Mono.just(new DirectExecutionPlan(strategy, retrievalPlans.get(0), allEntities,
                             Boolean.TRUE.equals(response.visualSearch()), response.imageType(), "DIRECT_EXECUTION",
                             response.reason()));
                 });
     }
 
     private RetrievalPlan buildRetrievalPlan(LlmRoutingResponse.Plan planDto, LlmRoutingResponse response,
-            String cleanQuery, SessionContext sessionContext, List<EntityResolution> entities) {
+            String cleanQuery, SessionContext sessionContext) {
         String optimizedQuery = planDto.optimizedQuery() != null && !planDto.optimizedQuery().isBlank()
                 ? planDto.optimizedQuery()
                 : cleanQuery;
         List<String> targetDocuments = planDto.targetDocuments() != null
                 ? new java.util.ArrayList<>(planDto.targetDocuments())
                 : new java.util.ArrayList<>();
+        List<EntityResolution> planEntities = planDto.entities() != null ? planDto.entities() : Collections.emptyList();
 
         RetrievalExecutionMode executionMode;
         String rawMode = response.retrievalMode() != null ? response.retrievalMode().toUpperCase() : "RANKED";
@@ -171,8 +174,8 @@ public class PlannerService {
         }
 
         // Try to match entities if no targets matched
-        if (entities != null && !entities.isEmpty()) {
-            for (EntityResolution entity : entities) {
+        if (planEntities != null && !planEntities.isEmpty()) {
+            for (EntityResolution entity : planEntities) {
                 String entityName = normalizeForMatch(entity.canonicalEntity());
                 for (String doc : availableDocs) {
                     String normalizedDoc = normalizeForMatch(doc);
@@ -207,7 +210,7 @@ public class PlannerService {
         }
 
         return new RetrievalPlan(purpose, optimizedQuery,
-                targetDocuments, executionMode, scope, Boolean.TRUE.equals(planDto.isStructuralQuery()));
+                targetDocuments, executionMode, scope, Boolean.TRUE.equals(planDto.isStructuralQuery()), planEntities);
     }
 
     private String normalizeForMatch(String text) {
@@ -251,26 +254,21 @@ public class PlannerService {
                 ? String.join("\n- ", uploadedDocs)
                 : "None";
 
-        // Global corpus document metadata for alias resolution and domain scoping
-        List<com.accenture.intern.docmind.dto.chat.DocumentDescriptor> globalDescriptors = List.of(
-                new com.accenture.intern.docmind.dto.chat.DocumentDescriptor("Transformer (deep learning)",
-                        List.of("Transformer", "Transformers", "Transformer model"), "technology", "article"),
-                new com.accenture.intern.docmind.dto.chat.DocumentDescriptor("Attention mechanism",
-                        List.of("Attention", "Self-attention"), "technology", "article"),
-                new com.accenture.intern.docmind.dto.chat.DocumentDescriptor("Large language model",
-                        List.of("LLM", "Large language models", "LLMs"), "technology", "article"),
-                new com.accenture.intern.docmind.dto.chat.DocumentDescriptor("Retrieval-augmented generation",
-                        List.of("RAG", "Retrieval augmented generation"), "technology", "article"),
-                new com.accenture.intern.docmind.dto.chat.DocumentDescriptor("Neural network",
-                        List.of("Neural networks", "ANN", "Artificial neural network"), "technology", "article"),
-                new com.accenture.intern.docmind.dto.chat.DocumentDescriptor(
-                        "Reinforcement learning from human feedback", List.of("RLHF"), "technology", "article"));
-        String corpusMetadataJson = "";
-        try {
-            corpusMetadataJson = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(globalDescriptors);
-        } catch (Exception e) {
-            log.error("Failed to serialize corpus metadata", e);
-        }
+        GoogleGenAiChatOptions options = new GoogleGenAiChatOptions();
+        options.setModel(ModelName.GEMINI_3_1_FLASH_LITE.getModelString());
+        options.setTemperature(0.0);
+
+        long t0 = System.currentTimeMillis();
+        return Mono.fromCallable(() -> {
+            List<String> availableDocs = new java.util.ArrayList<>();
+            try {
+                availableDocs.addAll(documentChunkRepository.findDistinctSourceNames());
+            } catch (Exception e) {
+                log.error("Failed to query global corpus: {}", e.getMessage());
+            }
+            
+            String corpusMetadataJson = availableDocs.isEmpty() ? "No corpus documents available." : 
+                String.join("\n", availableDocs.stream().map(d -> "- " + d).toList());
 
         String prompt = """
                 You are an expert search query analyzer and optimizer for an enterprise RAG system.
@@ -293,7 +291,7 @@ public class PlannerService {
                 If the query contains known aliases, you should prefer a SINGLE_SOURCE or MULTI_SOURCE query.
                 If the query contains a named entity that resolves to a canonical document alias, DO NOT choose CONCEPT_EXPANSION unless the user is explicitly asking about an abstract theme.
                 If no specific document is requested, leave "target_documents" empty.
-                
+
                 ═══════════════════════════════════════════════════════════════════
                 PART A0 — BOT IDENTITY / CAPABILITY CHECK
                 ═══════════════════════════════════════════════════════════════════
@@ -454,16 +452,10 @@ public class PlannerService {
                 User Query: "%s"
                 """;
 
-        String formattedPrompt = String.format(prompt, activeDocsStr, corpusMetadataJson,
-                history != null ? history : "No prior history.",
-                query);
+            String formattedPrompt = String.format(prompt, activeDocsStr, corpusMetadataJson,
+                    history != null ? history : "No prior history.",
+                    query);
 
-        GoogleGenAiChatOptions options = new GoogleGenAiChatOptions();
-        options.setModel(ModelName.GEMINI_3_1_FLASH_LITE.getModelString());
-        options.setTemperature(0.0);
-
-        long t0 = System.currentTimeMillis();
-        return Mono.fromCallable(() -> {
             String rawResponse = chatClient.prompt().user(formattedPrompt).options(options).call().content();
             try {
                 String jsonToParse = rawResponse;
@@ -505,12 +497,11 @@ public class PlannerService {
                             fallbackStrategy,
                             "Fallback due to error: " + e.getMessage(),
                             false,
-                            java.util.Collections.emptyList(),
                             "DIRECT",
                             "RANKED",
                             "NONE",
                             java.util.List.of(new LlmRoutingResponse.Plan("Fallback Plan", query,
-                                    java.util.Collections.emptyList(), false)),
+                                    java.util.Collections.emptyList(), false, java.util.Collections.emptyList())),
                             false, null));
                 });
     }

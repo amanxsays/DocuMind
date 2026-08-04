@@ -438,6 +438,30 @@ public class HybridRetrievalService {
                     }
                     return Mono.just(fusedRes);
                 })
+                .flatMap(fusedRes -> Mono.fromCallable(() -> {
+                    List<String> vectorIds = fusedRes.candidates().stream()
+                            .map(c -> c.chunk().getId())
+                            .collect(Collectors.toList());
+                    
+                    if (vectorIds.isEmpty()) return fusedRes;
+                    
+                    List<DocumentChunk> chunks = documentChunkRepository.findByVectorIdIn(vectorIds);
+                    Map<String, DocumentChunk> chunksById = chunks.stream().collect(Collectors.toMap(DocumentChunk::getVectorId, c -> c));
+                    
+                    List<RetrievalCandidate> enrichedCandidates = fusedRes.candidates().stream().map(cand -> {
+                        DocumentChunk dbChunk = chunksById.get(cand.chunk().getId());
+                        if (dbChunk != null) {
+                            Map<String, Object> newMeta = new HashMap<>(cand.chunk().getMetadata());
+                            if (dbChunk.getEntities() != null) newMeta.put("entities", java.util.Arrays.asList(dbChunk.getEntities()));
+                            if (dbChunk.getTopics() != null) newMeta.put("topics", java.util.Arrays.asList(dbChunk.getTopics()));
+                            if (dbChunk.getObjects() != null) newMeta.put("objects", java.util.Arrays.asList(dbChunk.getObjects()));
+                            return new RetrievalCandidate(new Document(cand.chunk().getId(), cand.chunk().getText(), newMeta), cand.semanticScore());
+                        }
+                        return cand;
+                    }).collect(Collectors.toList());
+                    
+                    return new com.accenture.intern.docmind.dto.chat.HybridRetrievalResult(enrichedCandidates, fusedRes.denseHits(), fusedRes.keywordHits(), enrichedCandidates.size(), fusedRes.denseLatency(), fusedRes.keywordLatency(), fusedRes.fusionLatency());
+                }).subscribeOn(Schedulers.boundedElastic()))
                 .doOnNext(fusedRes -> {
                     Set<Object> sources = new LinkedHashSet<>();
                     for (RetrievalCandidate cand : fusedRes.candidates()) {

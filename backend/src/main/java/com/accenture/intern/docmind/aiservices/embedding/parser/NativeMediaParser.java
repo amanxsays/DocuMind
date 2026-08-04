@@ -73,6 +73,7 @@ public class NativeMediaParser implements BlockParser {
             mediaMetadata.put("origin", "WIKIPEDIA");
             mediaMetadata.put("provider", "Wikimedia Commons");
             mediaMetadata.put("mediaUrl", originalUrl);
+            mediaMetadata.put("type", mediaTypeStr);
             if (mediaChunkType == ChunkType.IMAGE || mediaChunkType == ChunkType.GALLERY) {
                 mediaMetadata.put("thumbnailUrl", src);
             } else if (media.hasAttr("poster")) {

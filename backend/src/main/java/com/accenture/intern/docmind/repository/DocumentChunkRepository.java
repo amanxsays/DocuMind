@@ -158,4 +158,22 @@ public interface DocumentChunkRepository extends JpaRepository<DocumentChunk, Lo
 
     @Query("SELECT dc FROM DocumentChunk dc WHERE dc.sourceName = :sourceName AND dc.mediaUrl IS NULL AND dc.chunkIndex > :chunkIndex ORDER BY dc.chunkIndex ASC LIMIT 1")
     DocumentChunk findNextTextChunk(@Param("sourceName") String sourceName, @Param("chunkIndex") int chunkIndex);
+
+    @Query(value = """
+            SELECT * FROM document_chunks dc
+            WHERE dc.session_id = :sessionId
+              AND (
+                  :concept = ANY(dc.entities) OR 
+                  :concept = ANY(dc.topics) OR 
+                  :concept = ANY(dc.objects) OR 
+                  :concept = ANY(dc.technologies) OR 
+                  :concept = ANY(dc.relationships)
+              )
+            ORDER BY dc.chunk_index ASC
+            """, nativeQuery = true)
+    List<DocumentChunk> findBySessionIdAndConcept(@Param("sessionId") Long sessionId, @Param("concept") String concept);
+
+    List<DocumentChunk> findByVectorIdIn(List<String> vectorIds);
+
+    List<DocumentChunk> findBySessionIdOrderByChunkIndexAsc(Long sessionId);
 }

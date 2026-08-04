@@ -40,6 +40,16 @@ export function dispatchStreamEvent(messageId, event) {
       }
     }
 
+    case STREAM_EVENTS.CONCEPTS: {
+      try {
+        const json = JSON.parse(rawData);
+        return handlers.handleConcepts(messageId, json);
+      } catch (e) {
+        console.error('Failed to parse concepts', e);
+        return [];
+      }
+    }
+
     case STREAM_EVENTS.PROGRESS: {
       try {
         const json = JSON.parse(rawData);

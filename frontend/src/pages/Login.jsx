@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
-import ForgotPasswordModal from '../components/ForgotPasswordModal.jsx';
 import logo from "/light.png";
 
 export default function Login() {
@@ -12,24 +11,9 @@ export default function Login() {
   const { showToast } = useToast();
   const [form, setForm] = useState({ email: '', password: '' });
   const [loading, setLoading] = useState(false);
-  const [showForgotPassword, setShowForgotPassword] = useState(false);
 
   const handleChange = e => setForm(f => ({ ...f, [e.target.name]: e.target.value }));
   const isValidEmail = email => /^[^\s@]+@gmail\.com$/i.test(email);
-
-  const handleOpenForgotPassword = () => {
-    if (!form.email) {
-      showToast('Please enter your email address first.', 'error');
-      return;
-    }
-
-    if (!isValidEmail(form.email)) {
-      showToast('Please enter a valid @gmail.com address.', 'error');
-      return;
-    }
-
-    setShowForgotPassword(true);
-  };
 
   const handleSubmit = async e => {
     e.preventDefault();
@@ -136,13 +120,13 @@ export default function Login() {
               <input type="checkbox" className="cursor-pointer accent-blue-500" />
               <span>Remember me</span>
             </label>
-            <button
-              type="button"
-              onClick={handleOpenForgotPassword}
+            <Link
+              to="/reset-password"
+              state={{ email: form.email }}
               className="text-slate-500 transition-colors hover:text-slate-900"
             >
               Forgot password?
-            </button>
+            </Link>
           </div>
 
           <button
@@ -160,12 +144,6 @@ export default function Login() {
           Don't have an account? <Link to="/register" className="text-blue-600 font-medium ml-1 hover:underline">Create one</Link>
         </div>
       </div>
-
-      <ForgotPasswordModal
-        isOpen={showForgotPassword}
-        email={form.email}
-        onClose={() => setShowForgotPassword(false)}
-      />
     </div>
   );
 }

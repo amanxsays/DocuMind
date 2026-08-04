@@ -78,13 +78,19 @@ function FolderDeck({ media, onExpand, onKeyDown }) {
   };
 
   const renderThumbnail = (item) => {
-    const isVideo = item.mediaType === 'VIDEO' || item.type === 'VIDEO' || (item.mediaUrl && (item.mediaUrl.includes('youtube.com') || item.mediaUrl.includes('youtu.be') || item.mediaUrl.includes('vimeo.com') || item.mediaUrl.endsWith('.mp4') || item.mediaUrl.endsWith('.webm')));
+    const isVideo = item.mediaType === 'VIDEO' || item.type === 'VIDEO' || (item.imageUrl && (item.imageUrl.includes('youtube.com') || item.imageUrl.includes('youtu.be') || item.imageUrl.includes('vimeo.com') || item.imageUrl.endsWith('.mp4') || item.imageUrl.endsWith('.webm')));
     if (isVideo) {
       if (item.thumbnailUrl) {
          return (
-            <div className="relative w-full h-full">
-               <img src={item.thumbnailUrl} alt={item.caption || 'Video'} className="w-full h-full object-cover rounded-[2px]" />
-               <div className="absolute inset-0 flex items-center justify-center text-white bg-black/40 rounded-[2px]">
+            <div className="relative w-full h-full bg-gray-800 flex items-center justify-center rounded-[2px] overflow-hidden">
+               <svg className="w-6 h-6 text-white opacity-70 absolute z-0" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+               <img 
+                 src={item.thumbnailUrl} 
+                 alt={item.caption || 'Video'} 
+                 className="w-full h-full object-cover relative z-10" 
+                 onError={(e) => { e.currentTarget.style.display = 'none'; }}
+               />
+               <div className="absolute inset-0 flex items-center justify-center text-white bg-black/40 rounded-[2px] z-20 pointer-events-none">
                   <svg className="w-6 h-6 opacity-90" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
                </div>
             </div>
@@ -96,14 +102,27 @@ function FolderDeck({ media, onExpand, onKeyDown }) {
         </div>
       );
     }
-    if (item.mediaType === 'AUDIO' || item.type === 'AUDIO') {
+    const isAudio = item.mediaType === 'AUDIO' || item.type === 'AUDIO' || (item.imageUrl && (item.imageUrl.endsWith('.mp3') || item.imageUrl.endsWith('.ogg') || item.imageUrl.endsWith('.wav')));
+    if (isAudio) {
       return (
         <div className="w-full h-full bg-blue-100 flex items-center justify-center rounded-[2px]">
           <svg className="w-6 h-6 text-blue-500 opacity-70" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
         </div>
       );
     }
-    return <img src={item.thumbnailUrl || item.mediaUrl} alt={item.caption || 'Media'} className="w-full h-full object-cover rounded-[2px]" />;
+    return (
+      <div className="relative w-full h-full bg-gray-100 flex items-center justify-center rounded-[2px] overflow-hidden">
+        <svg className="w-6 h-6 text-gray-400 absolute" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14M14 8h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+        </svg>
+        <img 
+          src={item.thumbnailUrl || item.imageUrl || item.mediaUrl} 
+          alt={item.caption || 'Media'} 
+          className="w-full h-full object-cover relative z-10" 
+          onError={(e) => { e.currentTarget.style.display = 'none'; }} 
+        />
+      </div>
+    );
   };
 
   return (
@@ -164,9 +183,15 @@ function ExpandedGrid({ media, onCollapse, onMediaClick }) {
     if (isVideo) {
       if (item.thumbnailUrl) {
          return (
-            <div className="relative w-full h-full group-hover:scale-105 transition-transform duration-300">
-               <img src={item.thumbnailUrl} alt={item.caption || 'Video'} className="w-full h-full object-cover" />
-               <div className="absolute inset-0 flex flex-col items-center justify-center text-white bg-black/40">
+            <div className="relative w-full h-full bg-gray-800 flex flex-col items-center justify-center overflow-hidden group-hover:scale-105 transition-transform duration-300">
+               <svg className="w-8 h-8 text-white opacity-70 absolute z-0" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+               <img 
+                 src={item.thumbnailUrl} 
+                 alt={item.caption || 'Video'} 
+                 className="w-full h-full object-cover relative z-10"
+                 onError={(e) => { e.currentTarget.style.display = 'none'; }}
+               />
+               <div className="absolute inset-0 flex flex-col items-center justify-center text-white bg-black/40 z-20 pointer-events-none">
                   <svg className="w-8 h-8 opacity-90 mb-1" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
                </div>
             </div>
@@ -179,7 +204,8 @@ function ExpandedGrid({ media, onCollapse, onMediaClick }) {
         </div>
       );
     }
-    if (item.mediaType === 'AUDIO' || item.type === 'AUDIO') {
+    const isAudio = item.mediaType === 'AUDIO' || item.type === 'AUDIO' || (url && (url.endsWith('.mp3') || url.endsWith('.ogg') || url.endsWith('.wav')));
+    if (isAudio) {
       return (
         <div className="w-full h-full bg-blue-100 flex flex-col items-center justify-center text-blue-600 relative group-hover:scale-105 transition-transform duration-300">
            <svg className="w-8 h-8 opacity-80 mb-1" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
@@ -188,11 +214,17 @@ function ExpandedGrid({ media, onCollapse, onMediaClick }) {
       );
     }
     return (
-      <img
-        src={item.thumbnailUrl || item.mediaUrl}
-        alt={item.caption || 'Visual'}
-        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-      />
+      <div className="relative w-full h-full bg-gray-100 flex items-center justify-center overflow-hidden group-hover:scale-105 transition-transform duration-300">
+        <svg className="w-8 h-8 text-gray-400 absolute" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14M14 8h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+        </svg>
+        <img
+          src={item.thumbnailUrl || url}
+          alt={item.caption || 'Visual'}
+          className="w-full h-full object-cover relative z-10"
+          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+        />
+      </div>
     );
   };
 

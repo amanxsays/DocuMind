@@ -80,6 +80,9 @@ public class AttachmentService {
     @org.springframework.context.annotation.Lazy
     private AttachmentService self;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     /** Root storage dir — always resolved to absolute path at startup */
     @Value("${app.storage.root:storage}")
     private String storageRoot;
@@ -580,6 +583,11 @@ public class AttachmentService {
                             .map(DocumentChunk::getVectorId)
                             .filter(java.util.Objects::nonNull)
                             .collect(Collectors.toList());
+
+                    // Clean up Knowledge Graph orphans before deleting chunks
+                    jdbcTemplate.update("DELETE FROM knowledge_occurrences WHERE chunk_id IN (SELECT id FROM document_chunks WHERE source_url = ?)", url);
+                    jdbcTemplate.update("DELETE FROM knowledge_media WHERE media_chunk_id IN (SELECT id FROM document_chunks WHERE source_url = ?)", url);
+
                     // Delete chunk rows now (inside transaction) — vectors are
                     // cleaned up in the background after the response is sent.
                     // Using deleteAllInBatch to bypass optimistic locking checks
@@ -587,6 +595,8 @@ public class AttachmentService {
                     documentChunkRepository.deleteAllInBatch(chunks);
                 }
             }
+
+            jdbcTemplate.update("DELETE FROM knowledge_documents WHERE attachment_id = ?", attachmentId);
 
             viewAttachmentRepository.deleteByAttachment_AttachmentId(attachmentId);
             attachmentRepository.delete(attachment);

@@ -47,6 +47,9 @@ public class Message {
     private String visualsJson;
     
     @Column(columnDefinition = "TEXT")
+    private String conceptsJson;
+    
+    @Column(columnDefinition = "TEXT")
     private String evidenceGraphJson;
 
     // Removed: attachments collection — Attachment is now linked directly to

@@ -31,8 +31,11 @@ import org.springframework.data.redis.connection.stream.*;
 import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -69,6 +72,7 @@ public class LlmWorkerService {
     private final com.accenture.intern.docmind.aiservices.context.SuggestedQuestionsService suggestedQuestionsService;
     private final QueryPreprocessor queryPreprocessor;
     private final com.accenture.intern.docmind.aiservices.retrieval.HybridRetrievalService hybridRetrievalService;
+    private final com.accenture.intern.docmind.repository.KnowledgeNodeRepository knowledgeNodeRepository;
 
     public LlmWorkerService(ChatClient.Builder chatClientBuilder,
             ContextBuilderService contextBuilderService,
@@ -90,10 +94,12 @@ public class LlmWorkerService {
             ChatGenerationManager chatGenerationManager,
             QueryPreprocessor queryPreprocessor,
             com.accenture.intern.docmind.aiservices.retrieval.AttributionService attributionService,
-            com.accenture.intern.docmind.aiservices.retrieval.HybridRetrievalService hybridRetrievalService) {
+            com.accenture.intern.docmind.aiservices.retrieval.HybridRetrievalService hybridRetrievalService,
+            com.accenture.intern.docmind.repository.KnowledgeNodeRepository knowledgeNodeRepository) {
         this.chatClient = chatClientBuilder.build();
         this.contextBuilderService = contextBuilderService;
         this.hybridRetrievalService = hybridRetrievalService;
+        this.knowledgeNodeRepository = knowledgeNodeRepository;
         this.queryPreprocessor = queryPreprocessor;
         this.citationService = citationService;
         this.messageRepository = messageRepository;
@@ -412,13 +418,22 @@ public class LlmWorkerService {
             ContextResult contextResult = contextBuilderService.buildContext(preprocessedQuery.getRetrievalQuery(),
                     sessionId, sessionContext, stillIndexing, progressSink).block();
 
-            // --- Phase 2: Deterministic Concept Extraction ---
-            Map<String, Integer> conceptFreqs = new HashMap<>();
+            // --- Phase 2: Importance-scored Concept Extraction ---
+            // Score = typeWeight(entityType) × rankBonus × log(freq+1)
+            // This ensures PERSON/LOCATION/ORG in top-ranked chunks score far higher
+            // than generic capitalized words like "Movie", "Directed", "Screenplay".
+            Map<String, double[]> conceptScores = new LinkedHashMap<>(); // term → [score, freq]
+            int chunkRank = 0;
             if (contextResult.documents() != null) {
                 for (com.accenture.intern.docmind.dto.retrieval.RetrievalCandidate cand : contextResult.documents()) {
+                    chunkRank++;
+                    // Rank bonus: top chunk = 1.0, drops by 0.05 per rank, min 0.2
+                    double rankBonus = Math.max(0.2, 1.0 - (chunkRank - 1) * 0.05);
+
                     if (cand.chunk() != null && cand.chunk().getMetadata() != null) {
                         List<String> combined = new java.util.ArrayList<>();
-                        String[] keys = { "entities", "topics", "objects" };
+                        // entities and topics only — skip objects (too generic)
+                        String[] keys = { "entities", "topics" };
                         for (String key : keys) {
                             Object obj = cand.chunk().getMetadata().get(key);
                             if (obj instanceof java.util.Collection) {
@@ -428,19 +443,98 @@ public class LlmWorkerService {
                             }
                         }
                         for (String c : combined) {
-                            if (c != null && !c.trim().isEmpty()) {
-                                conceptFreqs.put(c.trim(), conceptFreqs.getOrDefault(c.trim(), 0) + 1);
-                            }
+                            if (c == null || c.trim().isEmpty())
+                                continue;
+                            String term = c.trim();
+                            // Filter out concept stop words immediately
+                            if (com.accenture.intern.docmind.aiservices.knowledge.EntityClassifier
+                                    .isConceptStopWord(term))
+                                continue;
+                            String entityType = com.accenture.intern.docmind.aiservices.knowledge.EntityClassifier
+                                    .classify(term);
+                            double typeWeight = com.accenture.intern.docmind.aiservices.knowledge.EntityClassifier
+                                    .typeWeight(entityType);
+                            // No hard gate here — importanceScore from knowledge_nodes is the real filter.
+                            // typeWeight is just one input to the composite score.
+                            double[] existing = conceptScores.getOrDefault(term, new double[] { 0.0, 0.0 });
+                            double freq = existing[1] + 1;
+                            double score = typeWeight * rankBonus * Math.log(freq + 1) + existing[0];
+                            conceptScores.put(term, new double[] { score, freq });
                         }
                     }
                 }
             }
 
-            List<String> topConcepts = conceptFreqs.entrySet().stream()
-                    .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
-                    .limit(3)
-                    .map(Map.Entry::getKey)
-                    .toList();
+            // Enrich scores with pre-computed importanceScore from knowledge_nodes where
+            // available.
+            // This makes the highlight decision document-driven (statistics) not
+            // developer-driven (dictionaries).
+            Map<String, Double> knowledgeScores = new HashMap<>();
+            try {
+                List<String> normalizedTerms = conceptScores.keySet().stream()
+                        .map(t -> t.toLowerCase(Locale.ENGLISH).trim())
+                        .toList();
+                List<com.accenture.intern.docmind.entity.knowledge.KnowledgeNode> knownNodes = knowledgeNodeRepository
+                        .findBySessionId(sessionId);
+                for (com.accenture.intern.docmind.entity.knowledge.KnowledgeNode node : knownNodes) {
+                    if (node.getImportanceScore() != null) {
+                        knowledgeScores.put(node.getNormalizedName(), node.getImportanceScore());
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Could not load knowledge scores: {}", e.getMessage());
+            }
+
+            // Merge: if node exists in knowledge index, use its pre-computed score;
+            // otherwise keep the retrieval-time score as fallback.
+            // Threshold: importance >= 0.35 to be highlighted.
+            final double HIGHLIGHT_THRESHOLD = 0.35;
+            List<String> allConcepts = conceptScores.entrySet().stream()
+                    .map(e -> {
+                        String normalized = e.getKey().toLowerCase(Locale.ENGLISH).trim();
+                        double finalScore = knowledgeScores.getOrDefault(normalized, e.getValue()[0]);
+                        return new Object[] { e.getKey(), finalScore };
+                    })
+                    .filter(pair -> (double) pair[1] >= HIGHLIGHT_THRESHOLD)
+                    .sorted((a, b) -> Double.compare((double) b[1], (double) a[1]))
+                    .limit(40)
+                    .map(pair -> (String) pair[0])
+                    .collect(java.util.stream.Collectors.toList());
+
+            // ── Fallback ─────────────────────────────────────────────────────────────
+            // If allConcepts is empty it means EITHER:
+            //   (a) importanceScore is NULL for all nodes (column was just added, scores
+            //       not yet computed for this session), OR
+            //   (b) entities/topics weren't stored in Pinecone chunk metadata.
+            // In either case, fall back to knowledge_nodes sorted by mentionCount as a
+            // proxy for importance.  This is always available once indexing completes.
+            if (allConcepts.isEmpty()) {
+                log.debug("[Concepts] Primary scoring empty — falling back to knowledge_nodes for session {}", sessionId);
+                allConcepts = knowledgeNodeRepository.findBySessionId(sessionId).stream()
+                        .sorted((a, b) -> {
+                            // Prefer pre-computed importance score if available
+                            if (a.getImportanceScore() != null && b.getImportanceScore() != null)
+                                return Double.compare(b.getImportanceScore(), a.getImportanceScore());
+                            // Otherwise use mentionCount as a proxy
+                            return Integer.compare(b.getMentionCount(), a.getMentionCount());
+                        })
+                        .limit(40)
+                        .map(n -> n.getDisplayName())
+                        .collect(java.util.stream.Collectors.toList());
+            }
+
+            // Top 3 by score used for media retrieval
+            List<String> topConcepts = allConcepts.stream().limit(3).toList();
+
+            String conceptsJson = null;
+            try {
+                conceptsJson = objectMapper.writeValueAsString(allConcepts);
+                log.info("[Concepts] Publishing {} concepts for session {}: {}",
+                         allConcepts.size(), sessionId,
+                         allConcepts.stream().limit(8).collect(java.util.stream.Collectors.joining(", ")));
+                publishToken(messageId, "concepts", conceptsJson);
+            } catch (Exception ignored) {
+            }
 
             List<com.accenture.intern.docmind.dto.retrieval.RetrievalCandidate> candidateMedia = new java.util.ArrayList<>();
             List<com.accenture.intern.docmind.dto.chat.VisualEvidence> finalVisuals = new java.util.ArrayList<>();
@@ -452,11 +546,20 @@ public class LlmWorkerService {
                     ? sessionContext.uploadedDocuments().stream().map(DocumentReference::filename).toList()
                     : java.util.Collections.emptyList();
 
+            java.util.Set<String> seenMediaUrls = new java.util.HashSet<>();
             for (String concept : topConcepts) {
                 List<com.accenture.intern.docmind.dto.retrieval.RetrievalCandidate> imgs = hybridRetrievalService
                         .retrieveMediaForConcept(concept, sessionId, targetDocs, 2).block();
                 if (imgs != null) {
-                    candidateMedia.addAll(imgs);
+                    for (com.accenture.intern.docmind.dto.retrieval.RetrievalCandidate cand : imgs) {
+                        String url = (String) cand.chunk().getMetadata().get("mediaUrl");
+                        if (url == null) url = (String) cand.chunk().getMetadata().get("imageUrl");
+                        
+                        if (url != null && !seenMediaUrls.contains(url)) {
+                            seenMediaUrls.add(url);
+                            candidateMedia.add(cand);
+                        }
+                    }
                 }
             }
 
@@ -466,31 +569,35 @@ public class LlmWorkerService {
                 int mediaIndex = finalVisuals.size() + 1;
                 for (com.accenture.intern.docmind.dto.retrieval.RetrievalCandidate cand : candidateMedia) {
                     String caption = (String) cand.chunk().getMetadata().get("caption");
-                    if (caption == null) caption = (String) cand.chunk().getMetadata().get("altText");
+                    if (caption == null)
+                        caption = (String) cand.chunk().getMetadata().get("altText");
                     String url = (String) cand.chunk().getMetadata().get("mediaUrl");
-                    if (url == null) url = (String) cand.chunk().getMetadata().get("imageUrl"); // fallback
+                    if (url == null)
+                        url = (String) cand.chunk().getMetadata().get("imageUrl"); // fallback
                     String thumb = (String) cand.chunk().getMetadata().get("thumbnailUrl");
-                    
+
                     String mediaId = String.format("MEDIA_%02d", mediaIndex++);
-                    
-                    mediaPrompt.append("- Media ID: [").append(mediaId).append("]\n  Media URL: ").append(url).append("\n  Caption/Description: ").append(caption != null ? caption : "N/A").append("\n");
-                    
+
+                    mediaPrompt.append("- Media ID: [").append(mediaId).append("]\n  Media URL: ").append(url)
+                            .append("\n  Caption/Description: ").append(caption != null ? caption : "N/A").append("\n");
+
                     finalVisuals.add(new com.accenture.intern.docmind.dto.chat.VisualEvidence(
-                        cand.chunk().getId(),
-                        mediaId,
-                        url,
-                        thumb,
-                        caption,
-                        null,
-                        null,
-                        cand.finalScore(),
-                        (String) cand.chunk().getMetadata().get("sourceName"),
-                        (String) cand.chunk().getMetadata().get("sectionPath"),
-                        cand.chunk().getMetadata().containsKey("page") ? Integer.parseInt(cand.chunk().getMetadata().get("page").toString()) : null,
-                        null,
-                        "Concept Search Match",
-                        (String) cand.chunk().getMetadata().get("type")
-                    ));
+                            cand.chunk().getId(),
+                            mediaId,
+                            url,
+                            thumb,
+                            caption,
+                            null,
+                            null,
+                            cand.finalScore(),
+                            (String) cand.chunk().getMetadata().get("sourceName"),
+                            (String) cand.chunk().getMetadata().get("sectionPath"),
+                            cand.chunk().getMetadata().containsKey("page")
+                                    ? Integer.parseInt(cand.chunk().getMetadata().get("page").toString())
+                                    : null,
+                            null,
+                            "Concept Search Match",
+                            (String) cand.chunk().getMetadata().get("type")));
                 }
                 candidateMediaPrompt = mediaPrompt.toString();
             }
@@ -532,13 +639,15 @@ public class LlmWorkerService {
             msg.setStatus(MessageStatus.COMPLETED);
             msg.setCitationsJson(citationsJson);
             msg.setVisualsJson(visualsJson);
+            msg.setConceptsJson(conceptsJson);
             messageRepository.save(msg);
 
             // Run evidence attribution BEFORE sending done — the frontend closes the
             // SSE stream on "done", so any event sent after is silently lost.
             if (finalVisuals != null && !finalVisuals.isEmpty()) {
                 try {
-                    String attributionJson = attributionService.attributeEvidence(fullResponse, contextResult.documents(), finalVisuals);
+                    String attributionJson = attributionService.attributeEvidence(fullResponse,
+                            contextResult.documents(), finalVisuals);
                     publishToken(messageId, "evidence_attribution", attributionJson);
 
                     // Save to DB
